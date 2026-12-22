@@ -340,7 +340,7 @@ flowchart TD
 1. **取流**：`FrameSource` 在独立线程里循环读帧，只保留最新一帧到 `FrameHub`（满了就覆盖旧帧，保证延迟不累积）。RTSP 读超时、USB 拔出、视频文件读错都进入重连/恢复逻辑（见 5.8）。
 2. **抽帧**：流水线线程按 `pipeline.detect_fps`（默认 5）节奏取最新原始帧；若最新帧时间戳距现在超过 `camera.max_frame_age_ms`（默认 1500 ms），视为陈旧帧跳过，避免断线恢复后批量补处理旧画面。
 3. **人脸检测**：YOLO 人脸模型输出每张脸的边界框、置信度与五点关键点。过滤规则：置信度 < `detection.conf_threshold` 丢弃；小框（短边 < `tracking.min_box_side_px`）丢弃（降低远处噪声误检）；NMS 去重叠框。
-4. **跟踪**：检测结果送入 ByteTrack 核心（ADR-0005）：先用卡尔曼滤波预测上一帧轨迹在本帧的位置；第一阶段用高分检测框（≥ `high_thresh`）与全部已确认/丢失轨迹按 IoU 匹配；第二阶段用低分检测框（`low_thresh` ~ `high_thresh`）与第一阶段未匹配的轨迹再匹配（挽回遮挡/模糊导致的分数下降）；剩余高分检测框且分数 ≥ `new_track_thresh` 时新建轨迹；连续 `track_buffer_frames` 帧未匹配的轨迹删除。
+4. **跟踪**：检测结果送入 ByteTrack 核心（ADR-0005）：先用卡尔曼滤波预测上一帧轨迹在本帧的位置；第一阶段用高分检测框（≥ `high_thresh`）与全部已确认/丢失轨迹按 IoU 匹配；第二阶段用低分检测框（`low_thresh` ~ `high_thresh`）与第一阶段未匹配的轨迹再匹配（挽回遮挡/模糊导致的分数下降）；剩余高分检测框且分数 ≥ `new_track_thresh` 时新建轨迹；已确认轨迹连续未匹配超过 `track_buffer_frames` 帧（默认 30，即第 31 帧仍未匹配）才删除。
 5. **轨迹确认**：新轨迹处于"未确认"状态，累计命中次数达到 `confirm_hits`（默认 2）后转为"已确认"。**只有已确认轨迹才参与事件触发，且计入画面人数**。这个确认机制过滤掉单帧误检，同时是延迟的第一个来源（约 `confirm_hits / detect_fps`，默认 0.4 s）。
 6. **去重预检**：每个轨迹带 `event_emitted` 标志（同一 `track_id` 只触发一次**通行事件**）；另外按去重键查冷却表（见 5.2）。冷却默认 5 秒，兜底"轨迹 A 丢失后同一个人以轨迹 B 重新出现"导致的重复记录。
 7. **识别节流**：同一轨迹在存活期间按 `recognition.interval_ms`（默认 500 ms）重新识别并更新身份结果（关键点随姿态变化，重新对齐能提高稳定性）；未到间隔的帧沿用上次结果。
@@ -829,7 +829,7 @@ erDiagram
 4. 冷却判断：`now - last_triggered[key] < cooldown_seconds`（默认 5，`0` 表示关闭冷却）→ 抑制触发。由于轨迹已标记 `event_emitted`，冷却只在"新轨迹"上起作用。**重要**：冷却抑制的是"重复记录"，不是"决策"——被冷却抑制的新轨迹不产生**通行事件**（不写库、不调用执行器），仅更新预览标注。这与"同一身份 5 秒内重复刷脸不重复记账"的业务直觉一致。
 5. 冷却表只需保留最近 `cooldown_seconds` 内的条目（定期或写入时清理），随进程内存存在；进程重启后清空（可接受：重启后最多重复一条）。
 6. 陌生人：因为所有陌生人共用一个去重键，5 秒内第二名陌生人不产生新事件——这是有意取舍（陌生人无稳定身份可区分），保证不刷屏；其识别结果仍显示在预览标注上。若业务要求"每个陌生人都记"，需要人脸聚类/照片比对才能区分，不属第一版。
-7. 轨迹超过 `track_buffer_frames` 被删除后其状态随之释放；若同一人 3 秒后重新出现（新轨迹）且冷却期内 → 不重复记录；超过冷却 → 记新事件。
+7. 已确认轨迹连续未匹配超过 `track_buffer_frames` 帧被删除后其状态随之释放；若同一人 3 秒后重新出现（新轨迹）且冷却期内 → 不重复记录；超过冷却 → 记新事件。
 8. 人员被停用后识别为同一 `person_id`，冷却键不变，行为一致。
 
 **ByteTrack 关键参数（默认值，均可配置）**：
@@ -841,10 +841,10 @@ erDiagram
 | `new_track_thresh` | 0.6 | 未匹配高分框新建轨迹所需置信度 |
 | `match_iou_threshold` | 0.8 | 匹配代价 `1 - IoU` 的阈值（等价 IoU ≥ 0.2 可匹配） |
 | `confirm_hits` | 2 | 新轨迹转确认所需累计命中 |
-| `track_buffer_frames` | 30 | 丢失轨迹保留帧数（5 FPS 下约 6 秒） |
+| `track_buffer_frames` | 30 | 丢失轨迹保留帧数：连续丢失 1..30 帧仍保留，第 31 帧仍未匹配才删除（5 FPS 下约 6 秒） |
 | `min_box_side_px` | 20 | 小于此短边的检测框忽略（降噪） |
 | 卡尔曼状态 | `[cx, cy, a, h, vcx, vcy, va, vh]` | 与 ByteTrack 论文/原实现一致的 8 维状态，观测为 4 维 `[cx, cy, a, h]`；噪声参数取常用初值，属实现细节并写入单测（匀速运动预测误差） |
-| 分配算法 | 纯 NumPy 贪心（按代价升序取互不冲突的对） | 门禁场景同时人脸数少（≤ 10），贪心足够；保留 `tracker.matcher: greedy | hungarian` 配置项，`hungarian` 使用 `scipy.optimize.linear_sum_assignment`（可选依赖，不默认安装） |
+| 分配算法 | 纯 NumPy 贪心（按代价升序取互不冲突的对） | 门禁场景同时人脸数少（≤ 10），贪心足够；保留 `tracking.matcher: greedy | hungarian` 配置项，`hungarian` 使用 `scipy.optimize.linear_sum_assignment`（可选依赖，不默认安装；配置为 `hungarian` 时启动/配置校验会检查 scipy 是否可用，缺失则拒绝启动并提示 `uv sync --extra hungarian`） |
 
 ### 5.3 多脸同框规则
 
@@ -925,7 +925,7 @@ erDiagram
 
 ### 5.9 配置错误的处理原则
 
-- 启动时校验配置（pydantic 模型）：类型、范围、互斥项（如 `source_type=rtsp` 必须提供 `rtsp.url`；`valid_from <= valid_until` 属业务校验）。校验失败 → 打印明确错误到 stderr 并以非零码退出（systemd 重启计数到上限后停止，运维可见）。
+- 启动时校验配置（pydantic 模型）：类型、范围、互斥项（如 `source_type=rtsp` 必须提供 `rtsp.url`；`valid_from <= valid_until` 属业务校验）以及所选功能的可选依赖（如 `tracking.matcher=hungarian` 要求 `scipy.optimize` 可用，否则提示执行 `uv sync --extra hungarian`）。校验失败 → 打印明确错误到 stderr 并以非零码退出（systemd 重启计数到上限后停止，运维可见）。
 - 模型文件缺失或 sha256 不匹配 → 推理服务启动失败并退出（不带着错误模型勉强运行）。
 - 管理员初始口令缺失且库中无管理员 → Web 服务启动失败并退出。
 - 推理服务内部地址不可达 → Web 服务正常启动，健康接口报告 `inference: unavailable`，预览/抓拍类接口返回 503。
@@ -986,6 +986,15 @@ erDiagram
 | `DELETE /api/persons/{id}/faces/{face_id}` | — | 204；删除模板行与图片；递增版本并重载 |
 
 所有成功的模板增删都会在删除/新增后尽力调用推理服务重载；响应体附加 `gallery_reloaded: true|false`（false 时前端提示"约 2 秒内生效"）。
+
+注册质量错误码映射（领域枚举 `FaceQualityRejection` → API 质量码，唯一定义于 `face_access.domain.enums.API_QUALITY_CODES` / `api_quality_code`）：
+
+| 领域枚举值 | API 质量码 |
+| --- | --- |
+| `low_det_score` | `low_detection_score` |
+| 其余 5 个成员（`no_face`、`multiple_faces`、`face_too_small`、`face_ratio_too_small`、`blurry`） | 与枚举值一致（直通） |
+
+Web 管理服务与推理服务 `/internal/faces/extract` 共用同一映射；前端 `QUALITY_ERROR_HINTS` 覆盖全部 6 个 API 质量码。
 
 #### 通行事件
 
@@ -1094,9 +1103,9 @@ erDiagram
 | `tracking.high_thresh` / `low_thresh` / `new_track_thresh` | `0.5` / `0.1` / `0.6` | ByteTrack 分数阈值 |
 | `tracking.match_iou_threshold` | `0.8` | 匹配代价（1-IoU）阈值 |
 | `tracking.confirm_hits` | `2` | 轨迹确认命中数 |
-| `tracking.track_buffer_frames` | `30` | 丢失轨迹保留帧数 |
+| `tracking.track_buffer_frames` | `30` | 丢失轨迹保留帧数：连续丢失不超过该值仍保留，超过（默认第 31 帧未匹配）才删除 |
 | `tracking.min_box_side_px` | `20` | 检测框最小短边 |
-| `tracking.matcher` | `greedy` | `greedy`（纯 NumPy）/ `hungarian`（需要可选依赖 scipy） |
+| `tracking.matcher` | `greedy` | `greedy`（纯 NumPy）/ `hungarian`（需要可选依赖 scipy；启动时校验，缺失则配置校验失败并提示 `uv sync --extra hungarian`） |
 | `dedup.cooldown_seconds` | `5` | 同一身份冷却时间；`0` 关闭 |
 | `gallery.poll_interval_seconds` | `2` | 推理服务检查底库版本变化间隔 |
 | `liveness.enabled` | `false` | 第一版固定 false；为 true 时若无可用实现启动失败（避免静默假防护） |
@@ -1341,7 +1350,7 @@ FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
 | 原因码优先级 | 多脸 + 陌生 → `multiple_faces`；停用 + 过期 → `person_disabled`；过期 + 时段外 → `permission_expired` |
 | 去重—轨迹 | 同一轨迹多帧只触发一次；轨迹内身份刷新不再触发 |
 | 去重—冷却 | 轨迹 A 触发人员 P 后 3 s 内新轨迹 B（再次识别为 P）不触发；5 s 后触发；`cooldown=0` 时立即触发；陌生人全局键：2 s 内第二个陌生轨迹不触发；冷却表过期条目清理 |
-| ByteTrack | 匀速运动轨迹预测误差在阈值内；高分框匹配、低分框二阶段挽回、未匹配高分框新建；新轨迹命中 2 次才确认、命中 1 次丢失不确认；丢失 30 帧删除；匹配拒绝（IoU 低于阈值）不产生错误匹配；空检测输入不报错；贪心匹配与暴力最优在构造的 3×3 小例上一致 |
+| ByteTrack | 匀速运动轨迹预测误差在阈值内；高分框匹配、低分框二阶段挽回、未匹配高分框新建；新轨迹命中 2 次才确认、命中 1 次丢失不确认；丢失 1..30 帧保留、第 31 帧仍未匹配才删除；匹配拒绝（IoU 低于阈值）不产生错误匹配；空检测输入不报错；贪心匹配与暴力最优在构造的 3×3 小例上一致 |
 | 质量规则 | 恰好 1 张脸通过；0 张/2 张拒绝并返回原因；框短边 < 80、比例 < 0.03、检测分 < 0.6、清晰度 < 60 分别拒绝；边界等号（如尺寸恰为 80）按配置定义测试 |
 | 人脸对齐 | 用合成五点（已知仿射变换）验证输出 112×112 后五点贴近参考点（误差 < 1 px）；退化点集返回失败 |
 | 流水线集成 | 样例视频（含 1 人停留 3 s）跑假检测/假特征：恰好 1 条事件、`allowed`、抓拍图存在；随后第二人进入画面：新事件 `multiple_faces`；同一人再次出现（冷却内）不重复；陌生人出现记录 `stranger` 且有图 |

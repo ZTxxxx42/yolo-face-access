@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -56,3 +58,21 @@ def write_config(config_dir: Path) -> Callable[..., Path]:
         return path
 
     return _write
+
+
+@pytest.fixture
+def scipy_available(monkeypatch: pytest.MonkeyPatch) -> Callable[[bool], None]:
+    """模拟可选依赖 scipy 是否可用（替换 importlib.util.find_spec，不依赖真实环境）。"""
+    real_find_spec = importlib.util.find_spec
+
+    def _set(available: bool) -> None:
+        def _fake_find_spec(name: str, *args: Any, **kwargs: Any) -> Any:
+            if name == "scipy" or name.startswith("scipy."):
+                if not available:
+                    return None
+                return importlib.machinery.ModuleSpec(name, None)
+            return real_find_spec(name, *args, **kwargs)
+
+        monkeypatch.setattr(importlib.util, "find_spec", _fake_find_spec)
+
+    return _set

@@ -14,10 +14,13 @@
   （在 YAML 中写 ``null`` 或省略该键即使用派生默认值）。
 - 敏感项（``admin.initial_password``、RTSP URL 凭据）在日志与摘要中脱敏；
   :func:`config_summary` 返回可直接 JSON 序列化的脱敏摘要。
+- 可选依赖校验：``tracking.matcher = "hungarian"`` 时在配置校验阶段检查
+  ``scipy.optimize`` 是否可用，缺失时立即抛出 :class:`ConfigError`（Web 与推理服务启动均生效）。
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -498,6 +501,15 @@ class QualityConfig(BaseModel):
     max_upload_pixels: int = Field(default=40_000_000, ge=1)
 
 
+def _scipy_optimize_available() -> bool:
+    """检测可选依赖 scipy 的 ``scipy.optimize`` 是否可用（hungarian 匹配需要）。"""
+    try:
+        return importlib.util.find_spec("scipy.optimize") is not None
+    except (ImportError, ValueError):
+        # 父包 scipy 不存在时 find_spec 可能抛 ModuleNotFoundError（ImportError 子类）
+        return False
+
+
 class TrackingConfig(BaseModel):
     """``tracking.*``：ByteTrack 跟踪器参数。"""
 
@@ -516,6 +528,16 @@ class TrackingConfig(BaseModel):
     def _check_thresholds(self) -> TrackingConfig:
         if self.low_thresh > self.high_thresh:
             raise ValueError("low_thresh 不能大于 high_thresh")
+        return self
+
+    @model_validator(mode="after")
+    def _check_matcher_dependency(self) -> TrackingConfig:
+        if self.matcher == "hungarian" and not _scipy_optimize_available():
+            raise ValueError(
+                "tracking.matcher='hungarian' 需要可选依赖 scipy"
+                "（未检测到 scipy.optimize）；请先执行 `uv sync --extra hungarian` 安装，"
+                "或将 tracking.matcher 改回 greedy"
+            )
         return self
 
 

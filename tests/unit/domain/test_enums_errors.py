@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from face_access.domain.enums import (
+    API_QUALITY_CODES,
     REASON_CODE_PRIORITY,
     Decision,
     FaceQualityRejection,
@@ -13,6 +14,7 @@ from face_access.domain.enums import (
     ReasonCode,
     SnapshotStatus,
     TemplateSource,
+    api_quality_code,
 )
 from face_access.domain.errors import (
     ConflictError,
@@ -66,6 +68,28 @@ def test_other_enum_values() -> None:
         "low_det_score",
         "blurry",
     }
+
+
+def test_api_quality_codes_cover_all_rejection_members() -> None:
+    assert set(API_QUALITY_CODES) == set(FaceQualityRejection)
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        (FaceQualityRejection.NO_FACE, "no_face"),
+        (FaceQualityRejection.MULTIPLE_FACES, "multiple_faces"),
+        (FaceQualityRejection.FACE_TOO_SMALL, "face_too_small"),
+        (FaceQualityRejection.FACE_RATIO_TOO_SMALL, "face_ratio_too_small"),
+        (FaceQualityRejection.LOW_DET_SCORE, "low_detection_score"),
+        (FaceQualityRejection.BLURRY, "blurry"),
+    ],
+)
+def test_api_quality_code_maps_every_member(
+    reason: FaceQualityRejection, expected: str
+) -> None:
+    assert api_quality_code(reason) == expected
+    assert API_QUALITY_CODES[reason] == expected
 
 
 def test_validation_error_carries_field() -> None:

@@ -42,6 +42,7 @@ from face_access.application.services.protocols import (
 )
 from face_access.application.services.time_utils import ensure_utc
 from face_access.domain.enums import FaceQualityRejection, TemplateSource
+from face_access.domain.enums import api_quality_code as api_quality_code
 from face_access.domain.errors import ValidationError as DomainValidationError
 from face_access.domain.quality import (
     FaceQualityMetrics,
@@ -62,13 +63,6 @@ _QUALITY_MESSAGES: dict[FaceQualityRejection, str] = {
     FaceQualityRejection.LOW_DET_SCORE: "人脸检测置信度过低",
     FaceQualityRejection.BLURRY: "人脸图像过于模糊",
 }
-
-
-def api_quality_code(reason: FaceQualityRejection) -> str:
-    """把领域质量拒绝原因映射为 API 错误码（``low_det_score`` → ``low_detection_score``）。"""
-    if reason is FaceQualityRejection.LOW_DET_SCORE:
-        return "low_detection_score"
-    return reason.value
 
 
 @dataclass(frozen=True, slots=True)

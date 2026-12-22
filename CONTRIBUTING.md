@@ -54,7 +54,7 @@ uv sync --extra gpu
 
 | extra | 内容 | 说明 |
 | --- | --- | --- |
-| `hungarian` | `scipy` | 启用 `tracking.matcher: hungarian` 时使用；默认纯 NumPy 贪心匹配，不安装 |
+| `hungarian` | `scipy` | 启用 `tracking.matcher: hungarian` 时使用（启动时校验，缺失则配置校验失败）；默认纯 NumPy 贪心匹配，不安装 |
 | `export` | PyTorch / Ultralytics 等 | **仅开发期**导出 ONNX 权重使用；运行时依赖**禁止**包含 PyTorch（ADR-0001） |
 
 首次运行前的本地配置（生成文件均不入库）：

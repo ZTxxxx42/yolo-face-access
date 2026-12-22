@@ -116,9 +116,9 @@ tracking:
   new_track_thresh: 0.6             # 新建轨迹阈值
   match_iou_threshold: 0.8          # 匹配代价（1-IoU）阈值
   confirm_hits: 2                   # 轨迹确认命中数
-  track_buffer_frames: 30           # 丢失轨迹保留帧数
+  track_buffer_frames: 30           # 丢失轨迹保留帧数：连续丢失 1..30 帧保留，第 31 帧未匹配才删除
   min_box_side_px: 20               # 检测框最小短边
-  matcher: greedy                   # greedy（纯 NumPy）/ hungarian（需要可选依赖 scipy）
+  matcher: greedy                   # greedy（纯 NumPy）/ hungarian（需要 scipy，启动校验，uv sync --extra hungarian）
 
 dedup:
   cooldown_seconds: 5               # 同一身份冷却时间（秒）；0 关闭

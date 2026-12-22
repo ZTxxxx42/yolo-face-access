@@ -25,6 +25,7 @@ from typing import Any
 import numpy as np
 
 from face_access.domain.enums import FaceQualityRejection
+from face_access.domain.enums import api_quality_code as api_quality_code
 from face_access.domain.quality import (
     FaceQualityMetrics,
     QualityThresholds,
@@ -87,13 +88,6 @@ class ExtractionResult:
             "embedding_dim": self.embedding_dim,
             "embedder_version": self.embedder_version,
         }
-
-
-def api_quality_code(reason: FaceQualityRejection) -> str:
-    """领域质量拒绝原因 → API 质量码（``low_det_score`` → ``low_detection_score``）。"""
-    if reason is FaceQualityRejection.LOW_DET_SCORE:
-        return "low_detection_score"
-    return reason.value
 
 
 def _metrics_dict(metrics: FaceQualityMetrics) -> dict[str, Any]:
@@ -219,10 +213,12 @@ class FaceExtractor:
 
         face_count = len(detections)
         if face_count == 0:
-            return self._rejected(face_count, faces, None, FaceQualityRejection.NO_FACE.value)
+            return self._rejected(
+                face_count, faces, None, api_quality_code(FaceQualityRejection.NO_FACE)
+            )
         if face_count > 1:
             return self._rejected(
-                face_count, faces, None, FaceQualityRejection.MULTIPLE_FACES.value
+                face_count, faces, None, api_quality_code(FaceQualityRejection.MULTIPLE_FACES)
             )
 
         detection, points = validated[0]
@@ -246,12 +242,12 @@ class FaceExtractor:
 
         if points is None:
             return self._rejected(
-                face_count, faces, pre_metrics, FaceQualityRejection.BLURRY.value
+                face_count, faces, pre_metrics, api_quality_code(FaceQualityRejection.BLURRY)
             )
         aligned = self._aligner.align(image, points)
         if not _is_valid_aligned(aligned):
             return self._rejected(
-                face_count, faces, pre_metrics, FaceQualityRejection.BLURRY.value
+                face_count, faces, pre_metrics, api_quality_code(FaceQualityRejection.BLURRY)
             )
 
         blur_score = float(laplacian_variance(aligned))

@@ -60,10 +60,13 @@
   - 登录与强制改密、路由守卫、统一 API 封装与错误信封中文提示。
   - 实时预览页（MJPEG 透传、自动重连、暂停/继续与标注切换）、人员管理（搜索/筛选/分页、新建/编辑、通行时段编辑、启停用、详情与人脸模板缩略图/上传注册/摄像头抓拍注册/删除）、通行记录（多条件筛选、分页排序、详情与抓拍大图、CSV 导出）、系统状态（Web 与保留期摘要、推理健康防御性展示、定时刷新）。
   - 统一设计令牌与响应式布局；Vitest 单元/组件测试 11 个文件 121 个用例。
+- **模型权重下载与配置指引**（`docs/MODEL_WEIGHTS.md`）：权重不入库与许可警示、检测/特征模型规格、`manifest.json` 逐字段说明与 `sha256` 计算命令、启动校验与真实权重冒烟测试触发方式、可选 GPU（`uv sync --extra gpu`）说明。
 
 ### Changed
 
-- 暂无。
+- 质量拒绝码映射收敛到领域层 `domain.enums.api_quality_code()`（唯一映射源，`low_det_score` → `low_detection_score`，其余直通），Web 应用服务与推理内部接口共用，并补齐全量枚举测试（issue #5）。
+- 配置校验新增 `tracking.matcher='hungarian'` 的 scipy 依赖检查：缺失时启动/`--check-config` 直接报中文错误并提示 `uv sync --extra hungarian`（issue #7）。
+- 修正 DESIGN 5.2 等处 ByteTrack 丢失轨迹删除边界措辞，与实现及测试对齐（丢失 1..30 帧保留，第 31 帧仍未匹配才删除，issue #4）。
 
 ### Fixed
 

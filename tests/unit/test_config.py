@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from pathlib import Path
 from typing import Any
@@ -470,9 +471,45 @@ def test_empty_model_file_becomes_none(write_config: Any) -> None:
     assert settings.models.detector.file is None
 
 
-def test_hungarian_matcher_allowed(write_config: Any) -> None:
+def test_hungarian_matcher_allowed(write_config: Any, scipy_available: Any) -> None:
+    scipy_available(True)
     settings = load_config(write_config({"tracking": {"matcher": "hungarian"}}))
     assert settings.tracking.matcher == "hungarian"
+
+
+def test_hungarian_matcher_requires_scipy(write_config: Any, scipy_available: Any) -> None:
+    scipy_available(False)
+    errors = _errors(write_config({"tracking": {"matcher": "hungarian"}}))
+    assert len(errors) == 1
+    assert errors[0].startswith("tracking")
+    assert "scipy" in errors[0]
+    assert "uv sync --extra hungarian" in errors[0]
+    assert "Value error" not in errors[0]
+
+
+def test_hungarian_matcher_missing_scipy_module_reported(
+    write_config: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """真实环境中 scipy 未安装时 find_spec 可能抛 ModuleNotFoundError，也应按缺失处理。"""
+    original_find_spec = importlib.util.find_spec
+
+    def _raise_missing(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "scipy" or name.startswith("scipy."):
+            raise ModuleNotFoundError("No module named 'scipy'", name="scipy")
+        return original_find_spec(name, *args, **kwargs)
+
+    monkeypatch.setattr(importlib.util, "find_spec", _raise_missing)
+    errors = _errors(write_config({"tracking": {"matcher": "hungarian"}}))
+    assert len(errors) == 1
+    assert "uv sync --extra hungarian" in errors[0]
+
+
+def test_greedy_matcher_does_not_require_scipy(
+    write_config: Any, scipy_available: Any
+) -> None:
+    scipy_available(False)
+    settings = load_config(write_config({"tracking": {"matcher": "greedy"}}))
+    assert settings.tracking.matcher == "greedy"
 
 
 def test_logging_level_lowercase_normalized(write_config: Any) -> None:

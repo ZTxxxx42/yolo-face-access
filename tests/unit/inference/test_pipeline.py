@@ -452,7 +452,8 @@ class TestConstruction:
         run_frame(pipeline, image, clock)
         assert len(publisher.published) == 2
 
-    def test_from_settings_uses_tracking_config(self) -> None:
+    def test_from_settings_uses_tracking_config(self, scipy_available: Any) -> None:
+        scipy_available(True)
         clock = FakeClock()
         settings = Settings(
             tracking={

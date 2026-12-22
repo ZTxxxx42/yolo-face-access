@@ -10,6 +10,8 @@ from face_access.application.services.auth_service import hash_session_token
 from face_access.application.services.errors import ValidationAppError
 from face_access.application.services.face_service import api_quality_code
 from face_access.domain.enums import FaceQualityRejection
+from face_access.domain.enums import api_quality_code as domain_api_quality_code
+from face_access.inference.extraction import api_quality_code as inference_api_quality_code
 from face_access.infrastructure.auth.password_hasher import Argon2PasswordHasher
 
 
@@ -38,6 +40,13 @@ def test_api_quality_code_maps_low_det_score(
     reason: FaceQualityRejection, expected: str
 ) -> None:
     assert api_quality_code(reason) == expected
+
+
+def test_application_and_inference_share_domain_quality_mapping() -> None:
+    assert api_quality_code is domain_api_quality_code
+    assert inference_api_quality_code is domain_api_quality_code
+    for reason in FaceQualityRejection:
+        assert api_quality_code(reason) == inference_api_quality_code(reason)
 
 
 def test_app_error_validation_details_structure() -> None:

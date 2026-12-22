@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import StrEnum
+from types import MappingProxyType
 
 
 class ReasonCode(StrEnum):
@@ -73,8 +75,9 @@ class MatchOutcome(StrEnum):
 class FaceQualityRejection(StrEnum):
     """人脸质量校验拒绝原因（封闭枚举）。
 
-    与 DESIGN 6.2 API 错误码的对应关系见 ``docs/DESIGN.md``；
-    ``low_det_score`` 在 API 层映射为 ``low_detection_score``（见交接说明）。
+    枚举值是领域层与内部判定使用的稳定字符串；对外 API 质量码统一由
+    :func:`api_quality_code` / :data:`API_QUALITY_CODES` 映射
+    （仅 ``low_det_score`` → ``low_detection_score``，其余直通，见 DESIGN 6.2）。
     """
 
     NO_FACE = "no_face"
@@ -83,3 +86,22 @@ class FaceQualityRejection(StrEnum):
     FACE_RATIO_TOO_SMALL = "face_ratio_too_small"
     LOW_DET_SCORE = "low_det_score"
     BLURRY = "blurry"
+
+
+#: 领域质量拒绝原因 → API 质量错误码（DESIGN 6.2，唯一映射源）。
+#: 仅 ``low_det_score`` 对外改名为 ``low_detection_score``，其余成员与枚举值一致。
+API_QUALITY_CODES: Mapping[FaceQualityRejection, str] = MappingProxyType(
+    {
+        FaceQualityRejection.NO_FACE: "no_face",
+        FaceQualityRejection.MULTIPLE_FACES: "multiple_faces",
+        FaceQualityRejection.FACE_TOO_SMALL: "face_too_small",
+        FaceQualityRejection.FACE_RATIO_TOO_SMALL: "face_ratio_too_small",
+        FaceQualityRejection.LOW_DET_SCORE: "low_detection_score",
+        FaceQualityRejection.BLURRY: "blurry",
+    }
+)
+
+
+def api_quality_code(reason: FaceQualityRejection) -> str:
+    """把领域质量拒绝原因映射为 API 质量错误码（Web 与推理内部接口共用）。"""
+    return API_QUALITY_CODES[reason]

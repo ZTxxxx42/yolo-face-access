@@ -9,6 +9,7 @@
 | 文档 | 说明 |
 | --- | --- |
 | [docs/DESIGN.md](docs/DESIGN.md) | 系统设计文档（v1.0，已确认） |
+| [docs/MODEL_WEIGHTS.md](docs/MODEL_WEIGHTS.md) | 模型权重下载、清单填写与校验指引 |
 | [GLOSSARY.md](GLOSSARY.md) | 领域术语表（规范用语） |
 | [docs/adr/](docs/adr/) | 架构决策记录（ADR-0001 ~ ADR-0006） |
 | [docs/diagrams/](docs/diagrams/) | 架构 / 流程 / 时序 / ER 图（.drawio 源文件） |
@@ -42,6 +43,10 @@
 - [x] M5 Web 管理服务
 - [x] M6 前端 SPA
 - [ ] M7 联调与生产化
+
+## 模型权重
+
+模型权重不随仓库分发。请先阅读 [ADR-0006](docs/adr/0006-model-weights-license.md) 了解许可边界，再按 [docs/MODEL_WEIGHTS.md](docs/MODEL_WEIGHTS.md) 下载权重、计算 `size_bytes` 与 `sha256`、填写 `models/manifest.json` 并校验（`uv run pytest -m models tests/unit/inference/test_models_smoke.py -v`）。`models/*.onnx`、`models/manifest.json` 与 `config/config.yaml` 均不入库，请勿提交。
 
 ## 许可
 

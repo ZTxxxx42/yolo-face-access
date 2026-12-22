@@ -48,6 +48,9 @@ _Avoid_: 人脸样本
 **人脸质量校验**:
 对**人脸注册**（及识别）所用图像检查人脸数量、尺寸、清晰度等是否达标的规则。
 
+**人脸质量拒绝码**:
+**人脸质量校验**未通过时返回的稳定字符串码，共 6 个：`no_face`、`multiple_faces`、`face_too_small`、`face_ratio_too_small`、`low_detection_score`、`blurry`；领域枚举值 `low_det_score` 在 API 层统一输出为 `low_detection_score`，其余直通。
+
 **人脸注册**:
 为一名**人员**采集照片并提取其**人脸模板**存入**人脸底库**的过程。
 _Avoid_: 录入、建档
