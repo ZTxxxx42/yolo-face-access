@@ -1,0 +1,56 @@
+<mxfile host="app.diagrams.net" agent="yolo-face-access design" version="24.0.0" type="device">
+  <diagram id="06 数据库 ER 图" name="06 数据库 ER 图">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1140" pageHeight="960" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="person" value="&lt;b&gt;person（人员）&lt;/b&gt;&lt;br&gt;PK id : TEXT(UUID)&lt;br&gt;UK person_no : TEXT&lt;br&gt;name : TEXT&lt;br&gt;status : active | disabled&lt;br&gt;valid_from : DATE 可空（含当日）&lt;br&gt;valid_until : DATE 可空（含当日）&lt;br&gt;note : TEXT&lt;br&gt;created_at / updated_at : DATETIME&lt;br&gt;disabled_at : DATETIME 可空" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f0f6ff;strokeColor=#6c8ebf;fontSize=11;align=left;verticalAlign=top;spacingLeft=8;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="280" height="240" as="geometry" />
+        </mxCell>
+        <mxCell id="sched" value="&lt;b&gt;access_schedule（每日允许时段）&lt;/b&gt;&lt;br&gt;PK id : INTEGER&lt;br&gt;FK person_id → person.id&lt;br&gt;weekdays_mask : INTEGER 1..127&lt;br&gt;　（bit0=周一 … bit6=周日）&lt;br&gt;start_minute : INTEGER 0..1439（含）&lt;br&gt;end_minute : INTEGER 0..1439（不含；&lt;br&gt;　小于 start 表示跨午夜）&lt;br&gt;created_at : DATETIME" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f0f6ff;strokeColor=#6c8ebf;fontSize=11;align=left;verticalAlign=top;spacingLeft=8;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="400" y="40" width="300" height="220" as="geometry" />
+        </mxCell>
+        <mxCell id="face" value="&lt;b&gt;face_template（人脸模板）&lt;/b&gt;&lt;br&gt;PK id : TEXT(UUID，即注册照文件名)&lt;br&gt;FK person_id → person.id&lt;br&gt;image_path : TEXT（对齐后 112×112）&lt;br&gt;embedding : BLOB（float32，L2 归一化）&lt;br&gt;embedding_dim : INTEGER（512）&lt;br&gt;embedder_version : TEXT&lt;br&gt;det_score / blur_score : REAL&lt;br&gt;face_size_px : REAL&lt;br&gt;source : upload | camera_capture&lt;br&gt;created_at : DATETIME" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f0f6ff;strokeColor=#6c8ebf;fontSize=11;align=left;verticalAlign=top;spacingLeft=8;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="780" y="40" width="320" height="250" as="geometry" />
+        </mxCell>
+        <mxCell id="admin" value="&lt;b&gt;admin_user（管理员，单行 id=1）&lt;/b&gt;&lt;br&gt;PK id : INTEGER&lt;br&gt;UK username : TEXT&lt;br&gt;password_hash : TEXT（Argon2id）&lt;br&gt;must_change_password : INTEGER&lt;br&gt;password_changed_at : DATETIME&lt;br&gt;last_login_at : DATETIME&lt;br&gt;created_at / updated_at" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;align=left;verticalAlign=top;spacingLeft=8;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="380" width="280" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="session" value="&lt;b&gt;admin_session（会话）&lt;/b&gt;&lt;br&gt;PK id : TEXT（令牌 SHA-256）&lt;br&gt;FK admin_id → admin_user.id&lt;br&gt;created_at : DATETIME&lt;br&gt;expires_at : DATETIME&lt;br&gt;last_seen_at : DATETIME&lt;br&gt;revoked_at : DATETIME 可空" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;align=left;verticalAlign=top;spacingLeft=8;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="400" y="380" width="300" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="gstate" value="&lt;b&gt;gallery_state（单例 id=1）&lt;/b&gt;&lt;br&gt;PK id : INTEGER&lt;br&gt;version : INTEGER&lt;br&gt;updated_at : DATETIME&lt;br&gt;&lt;br&gt;任何人员/权限/模板变更 version+1；&lt;br&gt;推理服务据此轮询或由 Web 推送重载" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;align=left;verticalAlign=top;spacingLeft=8;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="780" y="380" width="320" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="event" value="&lt;b&gt;access_event（通行事件）&lt;/b&gt;&lt;br&gt;PK id : TEXT(UUID，即抓拍图文件名)&lt;br&gt;occurred_at : DATETIME（UTC；决策用本地时间）&lt;br&gt;FK person_id → person.id 可空（NULL=陌生人）&lt;br&gt;person_no_snapshot : TEXT 可空&lt;br&gt;person_name_snapshot : TEXT 可空&lt;br&gt;decision : allowed | denied&lt;br&gt;decision_reason : TEXT（原因码枚举）&lt;br&gt;similarity : REAL 可空&lt;br&gt;threshold_snapshot : REAL&lt;br&gt;face_count : INTEGER ≥ 1&lt;br&gt;track_id : INTEGER 可空（诊断）&lt;br&gt;landmarks : TEXT 可空（预留）&lt;br&gt;snapshot_path : TEXT 可空&lt;br&gt;snapshot_status : stored | expired | missing&lt;br&gt;created_at : DATETIME&lt;br&gt;&lt;br&gt;索引：occurred_at；&lt;br&gt;(person_id, occurred_at)；&lt;br&gt;(decision, occurred_at)；&lt;br&gt;(decision_reason, occurred_at)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f0f6ff;strokeColor=#6c8ebf;fontSize=11;align=left;verticalAlign=top;spacingLeft=8;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="400" y="610" width="360" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="leg" value="关系说明：&lt;br&gt;· person 1—N access_schedule（0 条 = 全天允许）&lt;br&gt;· person 1—N face_template（每人 1~N 张注册照）&lt;br&gt;· person 1—N access_event（person_id 可空，陌生人事件为 NULL）&lt;br&gt;· admin_user 1—N admin_session&lt;br&gt;· gallery_state 独立单例行" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#f5f5f5;strokeColor=#999999;fontSize=11;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="800" y="610" width="310" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="拥有 0..N 条" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=11;labelBackgroundColor=#ffffff;strokeColor=#555555;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;startSize=14;endSize=14;exitX=1;exitY=0.3;exitDx=0;exitDy=0;entryX=0;entryY=0.4;entryDx=0;entryDy=0;" edge="1" parent="1" source="person" target="sched">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="拥有 0..N 张" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=11;labelBackgroundColor=#ffffff;strokeColor=#555555;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;startSize=14;endSize=14;exitX=1;exitY=0.15;exitDx=0;exitDy=0;entryX=0;entryY=0.15;entryDx=0;entryDy=0;" edge="1" parent="1" source="person" target="face">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="690" y="76" />
+              <mxPoint x="690" y="78" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3" value="产生（可空）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=11;labelBackgroundColor=#ffffff;strokeColor=#555555;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;startSize=14;endSize=14;exitX=0.7;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.35;entryDx=0;entryDy=0;" edge="1" parent="1" source="person" target="event">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="236" y="700" />
+              <mxPoint x="236" y="726" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4" value="拥有 0..N 个" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=11;labelBackgroundColor=#ffffff;strokeColor=#555555;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;startSize=14;endSize=14;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="admin" target="session">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

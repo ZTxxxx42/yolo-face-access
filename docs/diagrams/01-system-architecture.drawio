@@ -1,0 +1,182 @@
+<mxfile host="app.diagrams.net" agent="yolo-face-access design" version="24.0.0" type="device">
+  <diagram id="01 系统架构（进程边界与部署）" name="01 系统架构（进程边界与部署）">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1620" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="edge" value="边缘设备（Linux + systemd 托管，同一服务用户 faceaccess；开发机为 Windows + 两个终端）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fafafa;strokeColor=#666666;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1;fontSize=13;arcSize=4;" vertex="1" parent="1">
+          <mxGeometry x="200" y="20" width="1380" height="850" as="geometry" />
+        </mxCell>
+        <mxCell id="web" value="Web 管理服务进程（默认 0.0.0.0:8000）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f0f6ff;strokeColor=#6c8ebf;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1;fontSize=13;arcSize=4;" vertex="1" parent="1">
+          <mxGeometry x="230" y="70" width="420" height="480" as="geometry" />
+        </mxCell>
+        <mxCell id="inf" value="推理服务进程（仅绑定 127.0.0.1:8100，独占摄像头）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f2f9f0;strokeColor=#82b366;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1;fontSize=13;arcSize=4;" vertex="1" parent="1">
+          <mxGeometry x="700" y="70" width="650" height="440" as="geometry" />
+        </mxCell>
+        <mxCell id="auth" value="登录与会话&lt;br&gt;Argon2id + 服务端会话" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="web">
+          <mxGeometry x="250" y="120" width="170" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="static" value="静态托管&lt;br&gt;前端构建产物（SPA）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="web">
+          <mxGeometry x="450" y="120" width="170" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="biz" value="人员 / 通行权限 / 人脸注册&lt;br&gt;通行事件查询与 CSV 导出" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="web">
+          <mxGeometry x="250" y="202" width="370" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="ret" value="保留期清理调度&lt;br&gt;每日定时（事件 90 天 / 抓拍图 30 天）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;arcSize=12;" vertex="1" parent="web">
+          <mxGeometry x="250" y="290" width="180" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="icli" value="推理服务内部客户端&lt;br&gt;httpx（内部端口）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="web">
+          <mxGeometry x="450" y="290" width="170" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="web_note" value="启动时执行数据库迁移（唯一迁移者）&lt;br&gt;并初始化管理员；写入后触发底库重载" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#f5f5f5;strokeColor=#999999;fontSize=11;align=left;spacingLeft=8;" vertex="1" parent="web">
+          <mxGeometry x="250" y="386" width="370" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="ihttp" value="内部 HTTP 接口&lt;br&gt;MJPEG 预览 / 抓拍 / 提取&lt;br&gt;/ 底库重载 / 健康检查" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="inf">
+          <mxGeometry x="720" y="120" width="200" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="hub" value="FrameHub&lt;br&gt;最新原始帧 + 最新标注 JPEG" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="inf">
+          <mxGeometry x="960" y="120" width="180" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="cap" value="取流线程&lt;br&gt;RTSP / USB / 视频文件&lt;br&gt;断线重连（退避）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="inf">
+          <mxGeometry x="1180" y="120" width="150" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="pipe" value="流水线线程（约 5 FPS）&lt;br&gt;人脸检测 → 跟踪 → 对齐 → 特征提取 → 比对&lt;br&gt;→ 通行决策 → 去重 → 落库 → 发布标注帧" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;arcSize=12;" vertex="1" parent="inf">
+          <mxGeometry x="730" y="235" width="420" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="gal" value="GallerySnapshot&lt;br&gt;内存人脸底库快照（含人员/权限）&lt;br&gt;版本号轮询 + 推送重载" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;arcSize=12;" vertex="1" parent="inf">
+          <mxGeometry x="720" y="360" width="210" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="stub" value="预留接口（第一版空实现）&lt;br&gt;LivenessChecker（无活体）&lt;br&gt;AccessActuator（不驱动电锁/韦根）" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#f5f5f5;strokeColor=#999999;fontSize=12;" vertex="1" parent="inf">
+          <mxGeometry x="960" y="352" width="200" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="lock" value="电锁 / 韦根（后续接入）" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#f5f5f5;strokeColor=#999999;fontSize=12;" vertex="1" parent="inf">
+          <mxGeometry x="1190" y="366" width="140" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="db" value="SQLite（WAL）&lt;br&gt;face_access.db&lt;br&gt;短事务 + busy_timeout" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="260" y="620" width="200" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="media" value="媒体目录&lt;br&gt;media/faces（注册照）&lt;br&gt;media/snapshots（抓拍图）" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="500" y="620" width="210" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="models" value="模型目录&lt;br&gt;ONNX 权重 + manifest.json&lt;br&gt;（不入 git，sha256 校验）" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="760" y="620" width="230" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="cfg" value="配置&lt;br&gt;config.yaml + 环境变量&lt;br&gt;（FACE_ACCESS__ 前缀覆盖）" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#f5f5f5;strokeColor=#999999;fontSize=11;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="620" width="230" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="db_note" value="推理服务只写通行事件；Web 服务负责人员/模板/权限/清理；&lt;br&gt;两进程不共享连接，只共享数据库文件与媒体目录" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#f5f5f5;strokeColor=#999999;fontSize=11;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="1320" y="620" width="230" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="cam" value="输入源&lt;br&gt;IPC RTSP 摄像头 /&lt;br&gt;本机 USB 摄像头 / 视频文件" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1430" y="120" width="140" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="admin" value="管理员浏览器&lt;br&gt;Vue 3 SPA（局域网）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="20" y="150" width="160" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="HTTP /api（同源）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=1;exitY=0.4;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="admin" target="auth">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="托管 SPA" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;dashPattern=6 4;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="static" target="admin">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="auth" target="biz">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;dashPattern=6 4;exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="biz" target="ret">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="biz" target="icli">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="内部 HTTP&lt;br&gt;127.0.0.1:8100" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.6;entryDx=0;entryDy=0;" edge="1" parent="1" source="icli" target="ihttp">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="665" y="322" />
+              <mxPoint x="665" y="162" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e7" value="视频帧" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="cam" target="cap">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" value="原始帧" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="cap" target="hub">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.6;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="hub" target="pipe">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" value="标注帧" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.85;exitY=0;exitDx=0;exitDy=0;entryX=0.75;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="pipe" target="hub">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.8;exitY=0;exitDx=0;exitDy=0;entryX=0.1;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="ihttp" target="hub">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" value="读取本帧快照" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.1;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pipe" target="gal">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" value="预留调用点" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;dashPattern=6 4;exitX=0.95;exitY=1;exitDx=0;exitDy=0;entryX=0.4;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pipe" target="stub">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e14" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;dashPattern=6 4;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="stub" target="lock">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e15" value="启动加载并校验&lt;br&gt;（sha256 / 规格）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.8;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pipe" target="models">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1066" y="540" />
+              <mxPoint x="875" y="540" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e16" value="写通行事件（含重试）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.05;exitY=1;exitDx=0;exitDy=0;entryX=0.6;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pipe" target="db">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="751" y="520" />
+              <mxPoint x="380" y="520" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e17" value="写抓拍图" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.15;exitY=1;exitDx=0;exitDy=0;entryX=0.7;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pipe" target="media">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="793" y="520" />
+              <mxPoint x="647" y="520" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e18" value="人员 / 权限 / 模板 / 事件 / 清理&lt;br&gt;（读写）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.15;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="web" target="db">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="293" y="570" />
+              <mxPoint x="360" y="570" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e19" value="注册照 / 抓拍图读取" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.55;exitY=1;exitDx=0;exitDy=0;entryX=0.15;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="web" target="media">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="461" y="570" />
+              <mxPoint x="531" y="570" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e20" value="读配置" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;dashPattern=6 4;exitX=0.2;exitY=0;exitDx=0;exitDy=0;entryX=0.95;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="cfg" target="web">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1086" y="585" />
+              <mxPoint x="629" y="585" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e21" value="读配置" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;dashPattern=6 4;exitX=0.35;exitY=0;exitDx=0;exitDy=0;entryX=0.85;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="cfg" target="inf">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1120" y="556" />
+              <mxPoint x="1252" y="556" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

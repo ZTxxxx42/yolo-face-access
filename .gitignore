@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# 本地配置与密钥（含管理员初始口令，禁止入库）
+.env
+config/config.yaml
+
+# 数据与媒体（本地运行产生）
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+
+# 模型权重（不入库，见 docs/adr/0006-model-weights-license.md）
+models/*.onnx
+models/*.pt
+models/manifest.json
+
+# 前端
+frontend/node_modules/
+frontend/dist/
+
+# IDE / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
