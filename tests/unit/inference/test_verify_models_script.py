@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -169,12 +170,30 @@ def _assert_no_traceback(result: subprocess.CompletedProcess[str]) -> None:
     assert "Traceback (most recent call last)" not in result.stdout
 
 
+_ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _script_stderr(result: subprocess.CompletedProcess[str]) -> str:
+    """返回脚本自身写入 stderr 的内容，剔除 onnxruntime 原生库的无关告警。
+
+    部分 Linux 环境（例如 GitHub Actions 虚拟机）在导入 onnxruntime 时会向 stderr
+    打印 ``[W:onnxruntime:...] ... GetPciBusId ...`` 设备发现告警并带 ANSI 颜色码，
+    不属于脚本输出，也不影响退出码与 stdout 摘要。
+    """
+    kept: list[str] = []
+    for line in _ANSI_ESCAPE.sub("", result.stderr).splitlines():
+        if "[W:onnxruntime:" in line:
+            continue
+        kept.append(line)
+    return "\n".join(kept).strip()
+
+
 def test_offline_verify_success(tmp_path: Path) -> None:
     config_path, _ = _make_model_dir(tmp_path)
     result = _run_script("--config", str(config_path), cwd=tmp_path)
 
     assert result.returncode == 0, result.stderr
-    assert result.stderr == ""
+    assert _script_stderr(result) == ""
     assert "模型校验通过" in result.stdout
     assert "离线文件校验" in result.stdout
     assert "含运行时校验" not in result.stdout
@@ -288,7 +307,7 @@ def test_default_config_path_from_cwd(tmp_path: Path) -> None:
     result = _run_script(cwd=tmp_path)
 
     assert result.returncode == 0, result.stderr
-    assert result.stderr == ""
+    assert _script_stderr(result) == ""
     assert "离线文件校验" in result.stdout
     assert str(tmp_path / "config" / "config.yaml") in result.stdout
     assert str(models_dir) in result.stdout
@@ -311,5 +330,5 @@ def test_env_config_override(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stderr == ""
+    assert _script_stderr(result) == ""
     assert str(custom_config) in result.stdout
