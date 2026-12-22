@@ -6,7 +6,9 @@
 - 相关文档：[docs/DESIGN.md](DESIGN.md) 第 8 章（模型资产清单与校验）、[ADR-0006](adr/0006-model-weights-license.md)（权重不入库与许可边界）、[models/manifest.example.json](../models/manifest.example.json)（清单模板）。
 - 实现约定以代码为准：清单字段解析见 `src/face_access/infrastructure/vision/model_manifest.py`，加载与运行时校验见 `src/face_access/infrastructure/vision/loader.py`，执行器选择见 `src/face_access/infrastructure/vision/onnx_session.py`。
 
-> 本文不提供任何权重下载直链，也不保证某个第三方权重的输入输出规格。候选权重均为**待核实**：下载后请用 ONNX 工具（如 `onnx`、Netron、`onnxruntime`）核对输入输出名称、形状、通道布局、关键点顺序与许可证，再据实填写 `models/manifest.json`。**清单与实际权重不一致时，启动校验会失败或识别结果错误。**
+> 本文不提供任何权重下载直链，也不保证某个第三方权重的输入输出规格。候选权重需自行核实：下载后请用 ONNX 工具（如 `onnx`、Netron、`onnxruntime`）核对输入输出名称、形状、通道布局、关键点顺序与许可证，再据实填写 `models/manifest.json`。**清单与实际权重不一致时，启动校验会失败或识别结果错误。**
+>
+> 另附本仓库在 2026-12-22 对一组实际权重的**本机实测记录**（见 6.5 节，不含权重文件与下载直链）作为选型与排错参考；该记录不是仓库附带资产，权重与 `models/manifest.json` 仍须由你自行准备并核对许可证。
 
 ---
 
@@ -36,6 +38,7 @@ config/config.yaml
 - **商用、对外分发或对外提供服务前**，必须重新核实每个权重的许可，替换为许可兼容的权重或取得授权，并新写 ADR 取代 ADR-0006。
 - 在 `models/manifest.json` 的 `license_note` 中记录你核实到的许可结论，在 `source_url` 中记录实际下载来源，便于日后追溯。
 - 不要凭本文或候选名称推断许可；以权重发布方页面与实际附带文件为准。
+- 一组实际核实的参考权重及其实测结论见 6.5 节；其中同样只记录来源类别与许可风险，不提供下载直链。
 
 ---
 
@@ -319,7 +322,29 @@ uv run python -m face_access.inference --check-config
 
 配置校验失败时退出码为 1，并逐项输出中文错误（如 `models.detector.file: 必须是 models_dir 下的相对文件名，禁止绝对路径与 '..'`）。配置文件默认路径为 `config/config.yaml`，也可用 `--config PATH` 或环境变量 `FACE_ACCESS_CONFIG` 指定。
 
-### 6.2 用真实权重冒烟测试做离线完整校验（推荐）
+### 6.2 离线校验脚本与真实权重冒烟测试（推荐）
+
+#### 离线校验脚本 `scripts/verify_models.py`
+
+用于在启动服务前快速校验本机模型资产，不需要摄像头、数据库与 Web 服务：
+
+```bash
+# 默认离线校验：清单 schema、权重存在性/大小/sha256，以及清单输入尺寸与配置是否一致
+uv run python scripts/verify_models.py
+
+# 指定配置文件路径
+uv run python scripts/verify_models.py --config config/config.yaml
+
+# 额外做 ONNX Runtime 会话与输入输出签名校验
+uv run python scripts/verify_models.py --runtime
+```
+
+- `--config PATH`：指定读取的配置文件，用于核对清单输入尺寸与配置 `models.detector.input_size` / `models.embedder.input_size` 是否一致；
+- `--runtime`：在离线校验之外额外创建 ONNX Runtime 会话，校验模型实际输入输出名称与形状、试跑零输入并核对输出维度（会暴露执行器/运行库问题，耗时略长）；
+- 校验成功退出码为 `0`，并在 stdout 打印中文摘要；校验失败退出码为 `1`，并在 stderr 打印中文错误；
+- 脚本只读取本机 `models/` 下的清单与权重并校验，**不会**修改数据库、写入事件或注册人脸。
+
+#### 真实权重冒烟测试
 
 ```bash
 uv run pytest -m models tests/unit/inference/test_models_smoke.py -v
@@ -344,7 +369,7 @@ uv run pytest -m models tests/unit/inference/test_models_smoke.py -v
 4. 断言两个模型实际启用的 providers 非空、`embedder_version` 格式正确；
 5. 在合成图像上运行检测（返回 `FaceDetection` 列表），并对零填充 112×112 图像提取特征，断言输出长度为 `embedding_dim`、类型 float32、数值有限且 L2 范数为 1。
 
-> 该测试不需要摄像头、数据库与 Web 服务，是当前仓库内最完整的离线权重校验方式。`docs/DESIGN.md` 8.4 与 `CONTRIBUTING.md` 提到的 `scripts/verify_models.py` 离线校验脚本目前尚未提供（`scripts/` 目录当前只有 `demo_decision.py`），请勿直接执行不存在的脚本；待脚本补齐后再按其说明使用。
+> 两个命令都不需要摄像头、数据库与 Web 服务。推荐顺序：先运行 `scripts/verify_models.py --runtime` 做快速校验，再运行真实权重冒烟测试做端到端冒烟；前者侧重清单与文件完整性，后者额外覆盖检测器解码、嵌入器 L2 归一化等行为断言。
 
 ### 6.3 启动推理服务做启动期校验
 
@@ -399,9 +424,105 @@ uv run python -m face_access.inference
 | 冒烟测试显示 `skipped` | `models/manifest.json` 或任一权重文件缺失/为空 | 按提示补齐；用 `-v` 检查跳过原因 |
 | 文件明明存在却报“未找到模型清单/文件” | `app.models_dir` 相对路径按**配置文件所在目录**解析，误以为相对仓库根目录 | 改为绝对路径或相对配置文件的正确相对路径（见 3.2） |
 
+### 6.5 本机实测参考配置与结果（2026-12-22）
+
+> 以下为项目维护者在开发机上的实测记录，**不是仓库附带资产**：实测用的 `models/manifest.json` 与权重文件均在仓库外或已被 `.gitignore` 忽略，未入库；本文不提供任何下载直链。你仍需自行准备权重、核对规格与许可，并生成自己的 `models/manifest.json`。本节仅作选型与排错参考，不构成对任何第三方权重许可或规格的保证。
+
+#### 实测环境
+
+- Windows 11，`.venv` CPython 3.14.11，`onnxruntime` 1.32.0（`CPUExecutionProvider`），OpenCV 5.1.0。
+- 权重放入本地 `models/`（`git check-ignore` 确认被仓库忽略），`models/manifest.json` 为本地自建文件。
+- 本机无真实 RTSP/IPC 摄像头，端到端验证使用由一张公有领域人像合成的本地 mp4 文件源；**未用真机摄像头联调**，GPU（RTX 4060）路径**未实测**（见第 7 章）。
+
+#### 参考清单配置
+
+以下是实测时 `models/manifest.json` 的模型声明（可作为对照模板；`source_url` 请按第 1.2 节自行记录实际来源，本文不提供直链）：
+
+```json
+{
+  "schema_version": 1,
+  "models": {
+    "detector": {
+      "id": "yolov8n-face-640",
+      "file": "yolov8n-face.onnx",
+      "sha256": "8a44c310a73b95492c7e5d73999305692ff053f7c2a33dbbeb4677b45ba675a0",
+      "size_bytes": 12639790,
+      "input": {
+        "name": "images",
+        "shape": [1, 3, 640, 640],
+        "layout": "NCHW",
+        "color": "RGB",
+        "scale": "0-1",
+        "letterbox_pad_value": 114
+      },
+      "output": {
+        "name": "output0",
+        "shape": [1, 20, 8400],
+        "layout": "yolov8-face-kpt20",
+        "keypoint_order": ["left_eye", "right_eye", "nose", "left_mouth", "right_mouth"]
+      },
+      "source_url": "",
+      "license_note": "可能受 AGPL-3.0 约束，仅限个人学习、非商业使用"
+    },
+    "embedder": {
+      "id": "arcface-w600k-mbf-512",
+      "file": "w600k_mbf.onnx",
+      "sha256": "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
+      "size_bytes": 13616099,
+      "input": {
+        "name": "input.1",
+        "shape": [1, 3, 112, 112],
+        "layout": "NCHW",
+        "color": "RGB",
+        "normalize": "minus127.5_div127.5"
+      },
+      "output": {
+        "name": "516",
+        "shape": [1, 512],
+        "embedding_dim": 512,
+        "l2_normalized": false
+      },
+      "preprocess_ref": "arcface-112",
+      "source_url": "",
+      "license_note": "官方权重可能仅限非商业研究使用"
+    }
+  }
+}
+```
+
+实测要点：
+
+- **detector**：溯源为 Ultralytics YOLOv8 系社区转换权重，可能受 AGPL-3.0 约束，仅限个人学习非商业使用；输出布局为 `yolov8-face-kpt20`，20 通道含 5 个关键点。`keypoint_order` 已用真实人像核实：按图像视角左眼 x 小于右眼 x，双眼在鼻上方、鼻在嘴上方，与规范顺序一致。
+- **embedder**：从 InsightFace 官方模型包提取，官方权重可能仅限非商业研究使用；ONNX 实际输入形状为 `[None, 3, 112, 112]`（batch 动态），清单按解析器要求写 `[1, 3, 112, 112]`，启动校验只比对固定维；输出名为 `516`、形状 `[1, 512]`，`l2_normalized` 为 `false`（程序仍会再次做 L2 归一化）。
+- 由于 `embedder` 的 `id` 与 `sha256` 决定 `embedder_version`，更换权重后需要在管理界面重新注册人脸模板（见 2.2 节提示）。
+
+#### 实测结果
+
+1. **冒烟测试**：`uv run pytest -m models tests/unit/inference/test_models_smoke.py -v` → **3 passed**（不再 skip）：清单与 providers、检测器合成图、嵌入器归一化向量。
+2. **端到端联调**（仓库外临时目录；播放由一张公有领域人像合成的本地 mp4 文件源；真实 SQLite + Alembic；Web 与推理服务双进程 HTTP 联调；CPU EP）：
+   - 登录、首次改密、创建人员、上传人脸注册：注册接口返回 `201`，耗时约 205 ms，`det_score` 0.8456，`face_size_px` 160，`face_ratio` 0.309；
+   - 注册前推理服务对同一张脸判定为陌生人（`denied` / `stranger`）；注册后底库自动重载成功（`version` 3，`persons` 1，`templates` 1，`usable_templates` 1），循环文件源下一事件为 `allowed`、人员匹配，`similarity` 0.9849，抓拍快照返回 `200 image/jpeg`（75,626 字节）；`/api/system/status` 返回推理可达、模型 id / sha256 前缀 / EP 与预期一致；
+   - 说明：本机无摄像头，尚未用真实 RTSP/IPC 摄像头联调，该项待真机验证；本地文件源已验证“双进程识别 → 事件 → 抓拍”链路。
+3. **CPU 性能**（同一张 606×517 人像，含字母框 letterbox 的 640 输入，重复 15 次）：
+
+   | 阶段 | 均值 | p95 |
+   | --- | --- | --- |
+   | detect | 约 102 ms | 约 139 ms |
+   | embed | 约 19.7 ms | 约 37.5 ms |
+   | detect + align + embed | 约 122 ms | 约 159 ms |
+
+   - 推理服务运行中 `/internal/health` 观测：`avg_detect_ms` 约 87–90 ms，`avg_embed_ms` 约 4–11 ms，`avg_frame_ms` 约 107 ms；
+   - `detect_fps: 5`（200 ms 预算）在 CPU 上可满足；文件源以 10 fps 输入时会按 `detect_fps` 丢帧，属预期行为。
+4. **余弦阈值小样本交叉验证**（公有领域人像样本，仅本机临时目录，不入库）：
+   - 正样本代理（同一张人脸做缩放 0.8 / 1.2、旋转 ±10°、亮度 ±40、JPEG q35 扰动）：余弦相似度最小 0.9652、中位 0.9811；
+   - 负样本（4 位不同人物的公有领域肖像两两比较，共 6 对）：最大 0.1713；
+   - 默认阈值 `0.45` 位于两者间隙内，但样本量小，且正样本是同图扰动而非不同照片或真机画面，**不能替代真机部署时用实际摄像头样本进行的阈值校准**。
+
 ---
 
 ## 7. 可选 GPU（NVIDIA RTX 4060）与执行器回退
+
+> 实测状态（2026-12-22）：目前仅实测了 CPU 路径（`onnxruntime` 1.32.0 CPU，`CPUExecutionProvider`），RTX 4060 的 GPU 路径**尚未实测**。以下为可选步骤与代码既定行为说明，首次启用 GPU 时请以推理服务启动日志 `model_loaded` 中的 `providers` 字段确认是否真正使用 `CUDAExecutionProvider`（如未生效会按 7.2 回退 CPU）。
 
 ### 7.1 安装互斥的 ONNX Runtime extra
 

@@ -70,12 +70,24 @@
   - 新端点 `POST /api/system/retention/run`：需登录与同源校验，立即执行一次保留期清理并返回与 `/api/system/status` 中 `last_summary` 同形的摘要；已有清理在运行时返回 409 `retention_already_running`（不阻塞事件循环）。
   - 前端系统状态页新增“立即清理”按钮（二次确认、请求期间禁用、成功展示中文清理摘要并刷新状态、冲突与失败中文提示），新增 Vitest 组件测试 5 项与 Playwright E2E 2 项（前端测试 12 个文件 127 个用例）。
 - **非 ASCII 视频路径兜底**（issue #11）：本地视频文件在 OpenCV 直接打开失败且路径含非 ASCII 字符（或位于 Windows）时，依次尝试 Windows 8.3 短路径、复制到 ASCII 临时目录后打开，用后清理临时文件；全部失败给出中文原因与建议。
+- **模型文件离线校验脚本 `scripts/verify_models.py`**（issue #13）：
+  - 命令 `uv run python scripts/verify_models.py [--config PATH] [--runtime]`：默认离线校验 `models/manifest.json` 的 schema、权重文件存在性/大小/sha256，以及清单输入尺寸与配置 `models.detector.input_size` / `models.embedder.input_size` 是否一致；`--runtime` 额外创建 ONNX Runtime 会话并校验输入输出名称、形状与试跑输出维度。
+  - 成功退出码 0 并在 stdout 打印中文摘要，失败退出码 1 并在 stderr 打印中文错误；不依赖摄像头、数据库与 Web 服务。
+- **真实权重端到端实测记录**（issue #13，结论写入 `docs/MODEL_WEIGHTS.md` 6.5 节）：
+  - 环境：Windows 11、CPython 3.14.11、onnxruntime 1.32.0（CPU）、OpenCV 5.1.0；实测权重与 `models/manifest.json` 均不入库，文档不提供权重下载直链。
+  - 真实权重冒烟测试 `uv run pytest -m models tests/unit/inference/test_models_smoke.py -v` 由 skip 变为 **3 passed**。
+  - 本地文件源 + 真实 SQLite/Alembic + Web/推理双进程 HTTP 联调走通：注册（201，约 205 ms）前陌生人 `denied`，注册后底库自动重载并匹配为 `allowed`（similarity 0.9849）、抓拍快照返回 JPEG；`/api/system/status` 返回推理可达且模型 id / sha256 前缀 / EP 正确。
+  - CPU 性能（606×517 人像，640 输入）：detect 均值约 102 ms、embed 均值约 19.7 ms、detect+align+embed 均值约 122 ms（p95 约 159 ms），可满足 `detect_fps: 5`（200 ms 预算）；10 fps 文件源按 `detect_fps` 丢帧属预期。
+  - 小样本余弦阈值交叉验证：正样本代理最小 0.9652、负样本最大 0.1713，默认阈值 0.45 位于间隙内；样本量小且正样本为同图扰动，**仍需真机样本校准**。
+  - 未完成项：真实 RTSP/IPC 摄像头联调（本机无设备）与 RTX 4060 GPU 路径未实测，保留待办/可选步骤。
 
 ### Changed
 
 - 质量拒绝码映射收敛到领域层 `domain.enums.api_quality_code()`（唯一映射源，`low_det_score` → `low_detection_score`，其余直通），Web 应用服务与推理内部接口共用，并补齐全量枚举测试（issue #5）。
 - 配置校验新增 `tracking.matcher='hungarian'` 的 scipy 依赖检查：缺失时启动/`--check-config` 直接报中文错误并提示 `uv sync --extra hungarian`（issue #7）。
 - 修正 DESIGN 5.2 等处 ByteTrack 丢失轨迹删除边界措辞，与实现及测试对齐（丢失 1..30 帧保留，第 31 帧仍未匹配才删除，issue #4）。
+- 模型与协作文档更新（issue #13、#6 文档部分）：`docs/MODEL_WEIGHTS.md` 开头说明改为“候选权重需自行核实 + 2026-12-22 本机实测记录作为参考”，6.2 节改为 `scripts/verify_models.py` 离线校验脚本用法并保留真实权重冒烟测试，新增 6.5 节记录实测参考清单配置与结果（含局限说明），第 7 章补充 GPU 路径尚未实测的说明；`CONTRIBUTING.md` 常用命令表补充 `verify_models.py` 的 `--config` / `--runtime` 用法与退出码约定；`docs/DESIGN.md` 8 章说明补充实测参考指向。
+- 部署与运维文档（issue #6）：`README.md` 新增“部署与运维”章节（目标主机目录/权限与服务用户 `faceaccess`、`/var/lib/face-access` 属主、env 文件 600 权限与初始口令移除、Web 先于推理的启动与升级顺序、GPU 组配置、常见运维命令、保留期清理、健康检查、时区与备份），文档索引补充 `deploy/`；`docs/DESIGN.md` 2.5 节目录树补充 `frontend/dist/` 与集中部署绝对路径说明，9.6 节升级顺序改为先停推理后 Web、先启 Web 确认 `/api/healthz` 再启推理。
 
 ### Fixed
 

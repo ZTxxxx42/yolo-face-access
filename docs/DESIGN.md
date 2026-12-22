@@ -284,7 +284,7 @@ yolo-face-access/
 ### 2.5 部署形态（边缘设备，systemd 两服务）
 
 ```text
-/opt/face-access/                 # 代码 + .venv + models/（只读）
+/opt/face-access/                 # 代码 + .venv + models/ + frontend/dist/（只读）
 /etc/face-access/config.yaml      # 配置（root 或服务用户可读）
 /etc/face-access/face-access.env  # 环境变量：管理员初始口令、DB 路径等（权限 600）
 /var/lib/face-access/             # 数据目录（可写）：face_access.db、media/faces/、media/snapshots/
@@ -292,6 +292,8 @@ yolo-face-access/
 ```
 
 两个 unit 的共同约定：同一服务用户 `faceaccess`（加入 `video` 组以访问 USB 摄像头）；`Restart=always`、`RestartSec=3`、`StartLimitIntervalSec=60`、`StartLimitBurst=5`；`EnvironmentFile=/etc/face-access/face-access.env`；日志写 stdout，由 `journald` 收集。`face-access-web.service` 设置 `After=network-online.target`；`face-access-inference.service` 设置 `After=face-access-web.service`（等待迁移完成，见 D1）。GPU 设备（`/dev/nvidia*` 或 Jetson）按平台在 unit 中补充 `SupplementaryGroups`/设备权限，不在代码内处理。
+
+部署时 `/etc/face-access/config.yaml` 中的相对路径相对配置文件所在目录解析，因此集中部署应写绝对路径：`app.data_dir: /var/lib/face-access`、`app.models_dir: /opt/face-access/models`、`web.static_dir: /opt/face-access/frontend/dist`；目录属主与权限、env 文件 600 权限、升级顺序、GPU 组与日志目录配置见 README「部署与运维」。
 
 开发机（Windows）：不安装 systemd，直接用两个终端分别运行 `uv run python -m face_access.web` 与 `uv run python -m face_access.inference`；前端 `uv run` 无关，用 `npm run dev` 经 Vite 代理访问 Web 服务。
 
@@ -1134,7 +1136,7 @@ FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
 
 ## 8. 模型资产清单（全部 ONNX，运行时仅依赖 ONNX Runtime）
 
-> 本节涉及的具体权重文件名、下载地址与许可条款均标注为**候选 / 待核实**：实施时必须在选定权重后核对实际输入输出规格与许可证，并把结果写入 `models/manifest.json` 与仓库文档，不得凭本文猜测。
+> 本节涉及的具体权重文件名、下载地址与许可条款均标注为**候选 / 待核实**：实施时必须在选定权重后核对实际输入输出规格与许可证，并把结果写入 `models/manifest.json` 与仓库文档，不得凭本文猜测。2026-12-22 的本机实测参考配置（含输入输出规格、关键点顺序与实测结果）见 `docs/MODEL_WEIGHTS.md` 6.5 节；权重文件本身仍不入库，部署时仍应自行核对许可证与规格。
 
 ### 8.1 模型角色与候选
 
@@ -1312,7 +1314,7 @@ FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
 
 - **日志轮转**：默认 stdout → journald（`SystemMaxUse` 由系统配置控制）；如启用 `logging.file`，用 `RotatingFileHandler` 10 MB × 5。
 - **启动顺序与失败**：Web 启动执行迁移并初始化管理员 → 监听；推理启动校验 DB 结构版本与模型清单 → 预热 → 取流。任一失败退出码非 0，systemd 3 秒后重启，60 秒内超过 5 次停止并留日志。
-- **升级**：停推理服务 → 更新代码与依赖（`uv sync`）→ 重启 Web（执行迁移）→ 启动推理；降级不保证（迁移向前）。升级前备份 `face_access.db`（`sqlite3 .backup`）与 `config.yaml`。替换特征模型属于破坏性变更：需重新注册全部模板，README 给出步骤（旧模板自动不可用并有计数提示）。
+- **升级**：停服务（先推理后 Web）→ 更新代码、依赖（`uv sync`）与前端产物 → 先启动 Web（执行迁移）并确认 `/api/healthz` → 再启动推理；降级不保证（迁移向前）。升级前备份 `face_access.db`（`sqlite3 .backup`）与 `config.yaml`。替换特征模型属于破坏性变更：需重新注册全部模板，README 给出步骤（旧模板自动不可用并有计数提示）。
 - **备份**：建议 cron 每日 `sqlite3 face_access.db ".backup '/var/backups/face_access-$(date +%F).db'"`；媒体目录单独备份可选（抓拍图可过期丢失，注册照可从数据库重建？不能——注册照文件丢失不影响识别，因为特征在库里；仅影响留档展示，因此媒体目录备份优先级低，README 说明）。
 - **时区**：Linux 用 `timedatectl set-timezone` 设置设备时区；权限判定依据设备本地时钟，需要 NTP 同步（`systemd-timesyncd`），README 提醒时间漂移会导致时段规则误判。
 - **凭据轮换**：首次登录后立即改密，并从 `/etc/face-access/face-access.env` 移除初始口令（数据库已有管理员行后该变量被忽略，但明文留在文件中仍是不必要的风险）。
