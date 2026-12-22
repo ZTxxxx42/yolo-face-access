@@ -187,7 +187,7 @@ def test_env_overrides_yaml(write_config: Any, monkeypatch: pytest.MonkeyPatch) 
     )
     monkeypatch.setenv("FACE_ACCESS__WEB__PORT", "9001")
     monkeypatch.setenv("FACE_ACCESS__RECOGNITION__SIMILARITY_THRESHOLD", "0.55")
-    monkeypatch.setenv("FACE_ACCESS__ADMIN__INITIAL_PASSWORD", "from-env")
+    monkeypatch.setenv("FACE_ACCESS__ADMIN__INITIAL_PASSWORD", "from-env-secret")
     monkeypatch.setenv(
         "FACE_ACCESS__MODELS__PROVIDERS_PRIORITY", '["CPUExecutionProvider"]'
     )
@@ -196,7 +196,7 @@ def test_env_overrides_yaml(write_config: Any, monkeypatch: pytest.MonkeyPatch) 
     assert settings.recognition.similarity_threshold == 0.55
     # 环境变量只覆盖指定键，YAML 其余键仍生效
     assert settings.admin.username == "from_yaml"
-    assert settings.admin.initial_password == "from-env"
+    assert settings.admin.initial_password == "from-env-secret"
     assert settings.models.providers_priority == ["CPUExecutionProvider"]
 
 
@@ -384,6 +384,54 @@ def test_valid_timezone(write_config: Any) -> None:
 def test_empty_timezone_treated_as_none(write_config: Any) -> None:
     settings = load_config(write_config({"app": {"timezone": "  "}}))
     assert settings.app.timezone is None
+
+
+def test_initial_password_null_allowed(write_config: Any) -> None:
+    settings = load_config(write_config({"admin": {"initial_password": None}}))
+    assert settings.admin.initial_password is None
+
+
+def test_initial_password_blank_treated_as_none(write_config: Any) -> None:
+    settings = load_config(write_config({"admin": {"initial_password": "   "}}))
+    assert settings.admin.initial_password is None
+
+
+def test_initial_password_too_short_rejected(write_config: Any) -> None:
+    errors = _errors(write_config({"admin": {"initial_password": "123456789"}}))
+    assert len(errors) == 1
+    assert errors[0].startswith("admin.initial_password")
+    assert "不能少于 10 个字符" in errors[0]
+
+
+def test_initial_password_min_length_allowed(write_config: Any) -> None:
+    settings = load_config(write_config({"admin": {"initial_password": "1234567890"}}))
+    assert settings.admin.initial_password == "1234567890"
+
+
+@pytest.mark.parametrize(
+    "placeholder",
+    [
+        "change-me-before-first-start",
+        "CHANGE-ME-BEFORE-FIRST-START",
+        "  change-me-before-first-start  ",
+    ],
+)
+def test_initial_password_placeholder_rejected(write_config: Any, placeholder: str) -> None:
+    errors = _errors(write_config({"admin": {"initial_password": placeholder}}))
+    assert len(errors) == 1
+    assert errors[0].startswith("admin.initial_password")
+    assert "占位" in errors[0]
+
+
+def test_initial_password_placeholder_from_env_rejected(
+    write_config: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = write_config({})
+    monkeypatch.setenv("FACE_ACCESS__ADMIN__INITIAL_PASSWORD", "change-me-before-first-start")
+    errors = _errors(path)
+    assert len(errors) == 1
+    assert errors[0].startswith("admin.initial_password")
+    assert "占位" in errors[0]
 
 
 @pytest.mark.parametrize(

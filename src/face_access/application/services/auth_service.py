@@ -39,6 +39,20 @@ MIN_PASSWORD_LENGTH = 10
 _TOKEN_BYTES = 32
 _DUMMY_PASSWORD = "dummy-password-for-constant-time-verification"
 _MAX_RATE_LIMIT_ENTRIES = 10_000
+#: 示例/模板中出现过的占位初始口令（忽略大小写与首尾空白）；配置层与服务层均拒绝。
+INITIAL_PASSWORD_PLACEHOLDERS = frozenset({"change-me-before-first-start"})
+
+
+def initial_password_policy_error(password: str) -> str | None:
+    """校验初始管理员口令策略：合规返回 ``None``，否则返回中文错误信息。"""
+    if password.strip().lower() in INITIAL_PASSWORD_PLACEHOLDERS:
+        return (
+            "不能使用示例占位口令（change-me-before-first-start），"
+            f"请替换为至少 {MIN_PASSWORD_LENGTH} 字符的真实初始口令"
+        )
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"初始口令长度不能少于 {MIN_PASSWORD_LENGTH} 个字符"
+    return None
 
 
 def hash_session_token(token: str) -> str:
@@ -112,6 +126,12 @@ class AuthService:
         if not self._admin_initial_password:
             raise StartupError(
                 "首次启动 Web 服务需要初始管理员口令：请在配置 admin.initial_password "
+                "中填写，或设置环境变量 FACE_ACCESS__ADMIN__INITIAL_PASSWORD。"
+            )
+        policy_error = initial_password_policy_error(self._admin_initial_password)
+        if policy_error is not None:
+            raise StartupError(
+                f"初始管理员口令不合规：{policy_error}。请在配置 admin.initial_password "
                 "中填写，或设置环境变量 FACE_ACCESS__ADMIN__INITIAL_PASSWORD。"
             )
         now = ensure_utc(self._clock.now())
@@ -316,9 +336,11 @@ class AuthService:
 
 
 __all__ = [
+    "INITIAL_PASSWORD_PLACEHOLDERS",
     "MIN_PASSWORD_LENGTH",
     "AuthContext",
     "AuthService",
     "LoginResult",
     "hash_session_token",
+    "initial_password_policy_error",
 ]

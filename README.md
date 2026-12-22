@@ -33,7 +33,7 @@
 
 ## 开发状态
 
-项目按 [docs/DESIGN.md](docs/DESIGN.md) 第 10 章的里程碑 M0 ~ M7 推进实现中：
+当前版本 **v1.0.0**（变更记录见 [CHANGELOG.md](CHANGELOG.md)），按 [docs/DESIGN.md](docs/DESIGN.md) 第 10 章的里程碑 M0 ~ M7 完成第一版实现：
 
 - [x] 需求追问与设计确认（DESIGN v1.0、ADR 0001~0006、GLOSSARY）
 - [x] M0 工程骨架
@@ -43,7 +43,8 @@
 - [x] M4 推理服务进程
 - [x] M5 Web 管理服务
 - [x] M6 前端 SPA
-- [ ] M7 联调与生产化
+- [x] M7 联调与生产化（软件部分：CI、Docker 中 systemd unit 静态校验、部署与运维文档、模型离线校验脚本、真实权重 CPU 路径冒烟与双进程 E2E、CPU 性能与阈值小样本交叉验证）
+  - 待真机验证项（由 [issue #13](https://github.com/ZTxxxx42/yolo-face-access/issues/13) 跟踪）：真实 RTSP/IPC 摄像头联调、RTX 4060 GPU 路径实测、真实门禁样本阈值校准、真实 Linux 目标机 systemd 启动验证。
 
 前端依赖安装、开发、构建、单元测试与 Playwright E2E 的运行命令见 [CONTRIBUTING.md](CONTRIBUTING.md) 第 3 节。
 

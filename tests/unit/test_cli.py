@@ -143,7 +143,9 @@ def test_check_config_invalid_values_exit_nonzero(write_config: Any, tmp_path: P
     result = _run("face_access.web", "--check-config", "--config", str(path), cwd=tmp_path)
     assert result.returncode == 1
     assert result.stdout == ""
-    assert "配置校验失败（共 2 项）" in result.stderr
+    assert "配置校验失败（共 3 项）" in result.stderr
+    assert "  - admin.initial_password:" in result.stderr
+    assert "不能少于 10 个字符" in result.stderr
     assert "  - retention:" in result.stderr
     assert "  - liveness:" in result.stderr
 

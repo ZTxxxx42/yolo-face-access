@@ -10,6 +10,6 @@
 - ``face_access.web``：Web 管理服务组装根（管理员鉴权、业务管理、托管前端）。
 """
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"
 
 __all__ = ["__version__"]

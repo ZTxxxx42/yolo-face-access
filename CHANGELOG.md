@@ -4,7 +4,9 @@
 
 格式基于 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [1.0.0] - 2026-12-22
+
+首个正式版本，覆盖里程碑 M0 ~ M7 的软件部分；真实 RTSP/IPC 摄像头联调、RTX 4060 GPU 路径实测、真实门禁样本阈值校准与真实 Linux 目标机 systemd 启动验证等真机项由 [issue #13](https://github.com/ZTxxxx42/yolo-face-access/issues/13) 跟踪。
 
 ### Added
 
@@ -91,5 +93,6 @@
 
 ### Fixed
 
+- 初始管理员口令校验补齐并与部署文档承诺对齐：配置加载与首次初始化均拒绝长度不足 10 字符的口令及示例占位口令 `change-me-before-first-start`；`deploy/face-access.env.example` 与 `docs/DESIGN.md` 示例中的初始口令改为注释行，未实际配置时 Web 服务按约定拒绝启动（fail-closed，发布前安全审查 M1/L1）。
 - Web 推理内部客户端禁用 httpx 环境代理（`trust_env=False`），避免 Windows 系统代理或 `HTTP_PROXY` 把发往 `127.0.0.1:8100` 的请求转发到代理导致 502。
 - 预览流透传 `annotated=false` 时显式传 `annotated=0`，与服务端原始帧流保持一致。

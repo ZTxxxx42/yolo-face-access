@@ -1,6 +1,6 @@
 [project]
 name = "yolo-face-access"
-version = "0.1.0"
+version = "1.0.0"
 description = "边缘门禁人脸识别系统：ONNX Runtime 推理（YOLO 人脸检测 + ArcFace 特征）+ 双进程（推理服务 / Web 管理服务）"
 readme = "README.md"
 license = "MIT"
@@ -9,7 +9,7 @@ requires-python = ">=3.12"
 authors = [{ name = "yolo-face-access contributors" }]
 keywords = ["face-recognition", "access-control", "onnxruntime", "yolo", "edge"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3 :: Only",

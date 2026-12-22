@@ -201,7 +201,7 @@ inference / web（入口层，组装根：读配置、建对象、注入端口�
 ## 8. 术语与文档约定
 
 - 所有设计、接口、界面、注释与文档统一使用 [GLOSSARY.md](GLOSSARY.md) 中的规范术语，避免使用其标注的 `_Avoid_` 同义词（如用"人脸底库"而非"人脸库"，用"人脸注册"而非"录入"）。
-- 架构或关键技术决策发生变化时：先更新/新增 ADR，再同步 `docs/DESIGN.md` 与 `docs/diagrams/` 对应图表，并在 `CHANGELOG.md` 的 `[Unreleased]` 下记录。
+- 架构或关键技术决策发生变化时：先更新/新增 ADR，再同步 `docs/DESIGN.md` 与 `docs/diagrams/` 对应图表，并在 `CHANGELOG.md` 中按 Keep a Changelog 分类记录（未发布变更放在 `[Unreleased]` 节，已发布版本放在对应版本节）。
 - 文档中的命令与示例应可复制、可运行；配置文件示例只写占位值。
 - 用户可见的变更在 `CHANGELOG.md` 中按 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 分类记录（Added / Changed / Fixed / Removed / Security）。
 

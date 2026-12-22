@@ -769,7 +769,7 @@ erDiagram
 | `last_login_at` | DATETIME | NULL | |
 | `created_at` / `updated_at` | DATETIME | NOT NULL | |
 
-**首次初始化**（Web 服务启动时，在迁移之后）：表中无管理员行 → 读取环境变量 `FACE_ACCESS__ADMIN__INITIAL_PASSWORD`（或配置 `admin.initial_password`）：未提供则**拒绝启动并给出明确错误信息**（不生成默认口令、不打印随机口令到日志——日志可能被收集）；提供则校验长度（≥ 10 字符）并用 Argon2id 哈希写入，`must_change_password = 1`。已有管理员行则忽略该环境变量（之后在界面改密），避免配置文件残留明文口令持续生效。README 与部署文档提醒：改密后应从环境中移除初始口令。
+**首次初始化**（Web 服务启动时，在迁移之后）：表中无管理员行 → 读取环境变量 `FACE_ACCESS__ADMIN__INITIAL_PASSWORD`（或配置 `admin.initial_password`）：未提供则**拒绝启动并给出明确错误信息**（不生成默认口令、不打印随机口令到日志——日志可能被收集）；提供则校验长度（≥ 10 字符）并拒绝示例占位口令，通过后用 Argon2id 哈希写入，`must_change_password = 1`。已有管理员行则忽略该环境变量（之后在界面改密），避免配置文件残留明文口令持续生效。README 与部署文档提醒：改密后应从环境中移除初始口令。
 
 #### `admin_session`（管理员会话）
 
@@ -1127,7 +1127,9 @@ Web 管理服务与推理服务 `/internal/faces/extract` 共用同一映射；�
 ```dotenv
 FACE_ACCESS_CONFIG=/etc/face-access/config.yaml
 FACE_ACCESS__APP__DATA_DIR=/var/lib/face-access
-FACE_ACCESS__ADMIN__INITIAL_PASSWORD=change-me-before-first-start
+# 首次启动创建管理员用：取消注释并替换为至少 10 字符的真实初始口令
+# （未设置或仍为占位值则 Web 服务拒绝启动）
+# FACE_ACCESS__ADMIN__INITIAL_PASSWORD=请替换为至少 10 字符的初始口令
 FACE_ACCESS__CAMERA__RTSP__URL=rtsp://user:pass@192.168.1.64:554/Streaming/Channels/102
 FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
 ```

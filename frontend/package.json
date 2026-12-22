@@ -1,7 +1,7 @@
 {
   "name": "face-access-frontend",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "边缘门禁人脸识别系统 Web 管理后台（Vue 3 + Vite + TypeScript + Element Plus）",
   "type": "module",
   "scripts": {

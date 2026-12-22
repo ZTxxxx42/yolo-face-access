@@ -48,6 +48,7 @@ from pydantic_settings import (
 )
 from pydantic_settings.exceptions import SettingsError
 
+from face_access.application.services.auth_service import initial_password_policy_error
 from face_access.infrastructure.logging_setup import redact_rtsp_url
 
 
@@ -276,6 +277,17 @@ class AdminConfig(BaseModel):
     @classmethod
     def _blank_password_to_none(cls, value: Any) -> Any:
         return _blank_to_none(value)
+
+    @field_validator("initial_password")
+    @classmethod
+    def _valid_initial_password(cls, value: str | None) -> str | None:
+        """初始口令非空时校验策略（长度 ≥ 10、拒绝示例占位值），与 ``AuthService`` 一致。"""
+        if value is None:
+            return None
+        error = initial_password_policy_error(value)
+        if error is not None:
+            raise ValueError(error)
+        return value
 
 
 class InferenceConfig(BaseModel):

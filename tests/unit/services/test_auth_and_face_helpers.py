@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import UTC, datetime
 
 import pytest
 
-from face_access.application.services.auth_service import hash_session_token
-from face_access.application.services.errors import ValidationAppError
+from face_access.application.services.auth_service import AuthService, hash_session_token
+from face_access.application.services.errors import StartupError, ValidationAppError
 from face_access.application.services.face_service import api_quality_code
 from face_access.domain.enums import FaceQualityRejection
 from face_access.domain.enums import api_quality_code as domain_api_quality_code
@@ -72,3 +73,67 @@ def test_argon2_password_hasher_roundtrip_and_salted() -> None:
 def test_argon2_password_hasher_invalid_hash_returns_false(bad_hash: object) -> None:
     hasher = Argon2PasswordHasher()
     assert hasher.verify(bad_hash, "anything") is False  # type: ignore[arg-type]
+
+
+class _ForbiddenAdminUserRepo:
+    """防御性校验测试桩：口令不合规时不得查询/写入管理员。"""
+
+    def get(self) -> None:
+        return None
+
+    def ensure_initial(self, **kwargs: object) -> None:
+        raise AssertionError("口令不合规时不应创建管理员")
+
+    def get_by_username(self, username: str) -> None:
+        return None
+
+    def update_password(self, *args: object, **kwargs: object) -> None:
+        raise AssertionError("不应更新口令")
+
+    def update_last_login(self, *args: object, **kwargs: object) -> None:
+        raise AssertionError("不应更新登录时间")
+
+
+class _ForbiddenHasher:
+    def hash(self, password: str) -> str:
+        raise AssertionError("口令不合规时不应哈希")
+
+    def verify(self, password_hash: str, password: str) -> bool:
+        return False
+
+
+class _FixedClock:
+    def now(self) -> datetime:
+        return datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def _auth_service(initial_password: str) -> AuthService:
+    return AuthService(
+        admin_user=_ForbiddenAdminUserRepo(),  # type: ignore[arg-type]
+        admin_session=object(),  # type: ignore[arg-type]
+        password_hasher=_ForbiddenHasher(),  # type: ignore[arg-type]
+        clock=_FixedClock(),
+        session_ttl_hours=12,
+        session_idle_timeout_minutes=120,
+        login_max_failures=5,
+        login_lockout_seconds=60,
+        admin_username="admin",
+        admin_initial_password=initial_password,
+    )
+
+
+@pytest.mark.parametrize(
+    ("password", "expected"),
+    [
+        ("123456789", "不能少于 10 个字符"),
+        ("change-me-before-first-start", "占位"),
+        ("  CHANGE-ME-BEFORE-FIRST-START  ", "占位"),
+    ],
+)
+def test_ensure_initial_admin_rejects_noncompliant_password(password: str, expected: str) -> None:
+    """服务层防御性校验：绕过配置直接构造 AuthService 时也拒绝短口令与占位口令。"""
+    with pytest.raises(StartupError) as excinfo:
+        _auth_service(password).ensure_initial_admin()
+    message = str(excinfo.value)
+    assert expected in message
+    assert "admin.initial_password" in message
