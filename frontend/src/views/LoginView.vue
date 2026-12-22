@@ -4,7 +4,6 @@
  * - 成功后按 must_change_password 决定进入强制改密页或 redirect 目标；
  * - invalid_credentials、too_many_login_attempts（倒计时）友好提示。
  */
-import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 

@@ -7,7 +7,6 @@
  * - 删除模板读取 X-Gallery-Reloaded 响应头，未重载时给出警告。
  */
 import { ArrowLeft, Camera, Delete, Edit, Picture, Refresh, Upload } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 

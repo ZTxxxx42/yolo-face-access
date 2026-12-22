@@ -5,7 +5,6 @@
  * - schedules 留空 = 全天允许；编辑时出现即整体替换；
  * - 服务端 422 details.fields 与 409 person_no_conflict 映射到对应字段。
  */
-import { ElMessage } from 'element-plus'
 import { computed, reactive, ref, watch } from 'vue'
 
 import { createPerson, updatePerson } from '@/api/persons'

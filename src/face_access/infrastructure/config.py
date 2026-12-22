@@ -229,7 +229,7 @@ class SessionConfig(BaseModel):
 
 
 class WebConfig(BaseModel):
-    """``web.*``：Web 管理服务监听地址、静态目录、上传与登录限制。"""
+    """``web.*``：Web 管理服务监听地址、静态目录、上传、模板数与登录限制。"""
 
     model_config = ConfigDict(extra="forbid", validate_default=True)
 
@@ -238,6 +238,7 @@ class WebConfig(BaseModel):
     static_dir: Path = Path("./frontend/dist")
     session: SessionConfig = Field(default_factory=SessionConfig)
     max_upload_bytes: int = Field(default=10485760, ge=1)
+    max_templates_per_person: int = Field(default=20, ge=1, le=200)
     login_max_failures: int = Field(default=5, ge=1)
     login_lockout_seconds: int = Field(default=60, ge=1)
 
@@ -884,6 +885,7 @@ def config_summary(settings: Settings) -> dict[str, Any]:
                 "secure": web.session.secure,
             },
             "max_upload_bytes": web.max_upload_bytes,
+            "max_templates_per_person": web.max_templates_per_person,
             "login_max_failures": web.login_max_failures,
             "login_lockout_seconds": web.login_lockout_seconds,
         },

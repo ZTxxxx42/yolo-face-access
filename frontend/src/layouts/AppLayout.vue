@@ -3,8 +3,7 @@
  * 主布局：左侧深青导航栏 + 顶栏（页面标题、推理健康状态、当前用户、修改口令、退出登录）。
  * 挂载期间以 5s 间隔轮询系统状态（页面隐藏时暂停），用于顶栏推理健康指示。
  */
-import { Odometer, SwitchButton, Tickets, User, VideoCamera } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { Key, Odometer, SwitchButton, Tickets, User, VideoCamera } from '@element-plus/icons-vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 

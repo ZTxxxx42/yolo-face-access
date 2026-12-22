@@ -9,13 +9,18 @@
 3. 过期事件：``occurred_at < events_cutoff`` 分批删除；
 4. 过期/已撤销会话：分批删除（截止时间取当前时刻，略积极但无害）。
 
-所有时间由 ``Clock`` 提供并统一换算为 UTC；批间短暂让出事件循环。
+所有时间由 ``Clock`` 提供并统一换算为 UTC；批间短暂等待当前线程，避免长时间占用
+SQLite 写锁。清理核心为同步阻塞实现，``run_once`` / ``run_once_or_conflict`` 通过
+``asyncio.to_thread`` 在线程池中执行，不阻塞事件循环。
 """
 
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
+import threading
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -28,6 +33,7 @@ from face_access.application.ports import (
     MediaStore,
     MediaStoreError,
 )
+from face_access.application.services.errors import RetentionAlreadyRunningError
 from face_access.application.services.protocols import SnapshotMaintenance
 from face_access.application.services.time_utils import ensure_utc
 from face_access.domain.retention import (
@@ -40,6 +46,11 @@ _logger = logging.getLogger("face_access.retention")
 
 #: 仓储单次批处理上限（与仓储 _validate_batch_size 一致）
 _REPO_MAX_BATCH = 500
+
+
+async def _await_any(awaitable: Awaitable[object]) -> object:
+    """在独立事件循环中等待注入的异步 sleep（兼容旧的测试注入）。"""
+    return await awaitable
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,7 +93,7 @@ class RetentionService:
         policy: RetentionPolicy,
         batch_size: int = 500,
         batch_delay_seconds: float = 0.05,
-        sleep: Callable[[float], Awaitable[None]] | None = None,
+        sleep: Callable[[float], Awaitable[None] | None] | None = None,
         logger: logging.Logger | None = None,
     ) -> None:
         self._event = event
@@ -93,9 +104,10 @@ class RetentionService:
         self._policy = policy
         self._batch_size = max(1, min(int(batch_size), _REPO_MAX_BATCH))
         self._batch_delay = max(0.0, float(batch_delay_seconds))
-        self._sleep = sleep or asyncio.sleep
+        self._sleep = sleep or time.sleep
         self._logger = logger or _logger
-        self._lock: asyncio.Lock | None = None
+        # 互斥锁跨事件循环/线程有效：定时任务串行等待，手动触发非阻塞获取失败即 409
+        self._run_lock = threading.Lock()
         self._last_run_at: datetime | None = None
         self._last_summary: dict[str, object] | None = None
 
@@ -114,13 +126,24 @@ class RetentionService:
     # 执行
     # ------------------------------------------------------------------
     async def run_once(self) -> RetentionSummary:
-        """执行一次完整清理并返回摘要（并发调用串行化）。"""
-        if self._lock is None:
-            self._lock = asyncio.Lock()
-        async with self._lock:
-            return await self._run_locked()
+        """执行一次完整清理并返回摘要（并发调用串行化，等待前一次结束）。"""
+        return await asyncio.to_thread(self._execute, wait=True)
 
-    async def _run_locked(self) -> RetentionSummary:
+    async def run_once_or_conflict(self) -> RetentionSummary:
+        """手动触发入口：已有清理正在运行时立即抛 409，不等待。"""
+        return await asyncio.to_thread(self._execute, wait=False)
+
+    def _execute(self, *, wait: bool) -> RetentionSummary:
+        if wait:
+            self._run_lock.acquire()
+        elif not self._run_lock.acquire(blocking=False):
+            raise RetentionAlreadyRunningError()
+        try:
+            return self._run_locked()
+        finally:
+            self._run_lock.release()
+
+    def _run_locked(self) -> RetentionSummary:
         started_at = ensure_utc(self._clock.now())
         cutoffs = compute_retention_cutoffs(
             started_at,
@@ -145,16 +168,14 @@ class RetentionService:
             },
         )
 
-        await self._run_stage(
+        self._run_stage(
             "expired_snapshots", counters, lambda: self._clean_expired_snapshots(cutoffs)
         )
-        await self._run_stage(
-            "orphan_files", counters, lambda: self._clean_orphan_files(cutoffs)
-        )
-        await self._run_stage(
+        self._run_stage("orphan_files", counters, lambda: self._clean_orphan_files(cutoffs))
+        self._run_stage(
             "expired_events", counters, lambda: self._delete_expired_events(cutoffs)
         )
-        await self._run_stage(
+        self._run_stage(
             "expired_sessions", counters, lambda: self._delete_expired_sessions(started_at)
         )
 
@@ -186,14 +207,14 @@ class RetentionService:
         )
         return summary
 
-    async def _run_stage(
+    def _run_stage(
         self,
         stage: str,
         counters: dict[str, int],
-        operation: Callable[[], Awaitable[dict[str, int]]],
+        operation: Callable[[], dict[str, int]],
     ) -> None:
         try:
-            result = await operation()
+            result = operation()
         except Exception as exc:  # noqa: BLE001 - 单项失败不得影响其余清理
             counters["errors"] += 1
             self._logger.error(
@@ -208,16 +229,16 @@ class RetentionService:
         for key, value in result.items():
             counters[key] += value
 
-    async def _yield(self) -> None:
+    def _yield(self) -> None:
         if self._batch_delay > 0:
-            await self._sleep(self._batch_delay)
-        else:
-            await asyncio.sleep(0)
+            result = self._sleep(self._batch_delay)
+            if inspect.isawaitable(result):
+                asyncio.run(_await_any(result))
 
     # ------------------------------------------------------------------
     # 阶段 1：过期抓拍图
     # ------------------------------------------------------------------
-    async def _clean_expired_snapshots(self, cutoffs: RetentionCutoffs) -> dict[str, int]:
+    def _clean_expired_snapshots(self, cutoffs: RetentionCutoffs) -> dict[str, int]:
         expired_count = 0
         errors = 0
         limit = self._batch_size
@@ -256,13 +277,13 @@ class RetentionService:
             expired_count += len(expired_ids)
             if len(candidates) < limit:
                 break
-            await self._yield()
+            self._yield()
         return {"snapshots_expired": expired_count, "errors": errors}
 
     # ------------------------------------------------------------------
     # 阶段 2：孤儿文件
     # ------------------------------------------------------------------
-    async def _clean_orphan_files(self, cutoffs: RetentionCutoffs) -> dict[str, int]:
+    def _clean_orphan_files(self, cutoffs: RetentionCutoffs) -> dict[str, int]:
         deleted_count = 0
         errors = 0
         referenced = self._maintenance.referenced_snapshot_paths()
@@ -287,7 +308,7 @@ class RetentionService:
             if deleted:
                 deleted_count += 1
             if self._batch_delay > 0 and index and index % self._batch_size == 0:
-                await self._yield()
+                self._yield()
         if errors:
             self._logger.warning(
                 "孤儿文件清理存在失败项",
@@ -298,7 +319,7 @@ class RetentionService:
     # ------------------------------------------------------------------
     # 阶段 3：过期事件
     # ------------------------------------------------------------------
-    async def _delete_expired_events(self, cutoffs: RetentionCutoffs) -> dict[str, int]:
+    def _delete_expired_events(self, cutoffs: RetentionCutoffs) -> dict[str, int]:
         deleted = 0
         while True:
             batch_deleted = self._event.delete_before(
@@ -309,13 +330,13 @@ class RetentionService:
             deleted += batch_deleted
             if batch_deleted < self._batch_size:
                 break
-            await self._yield()
+            self._yield()
         return {"events_deleted": deleted}
 
     # ------------------------------------------------------------------
     # 阶段 4：过期/已撤销会话
     # ------------------------------------------------------------------
-    async def _delete_expired_sessions(self, now: datetime) -> dict[str, int]:
+    def _delete_expired_sessions(self, now: datetime) -> dict[str, int]:
         deleted = 0
         while True:
             batch_deleted = self._admin_session.delete_expired(
@@ -326,7 +347,7 @@ class RetentionService:
             deleted += batch_deleted
             if batch_deleted < self._batch_size:
                 break
-            await self._yield()
+            self._yield()
         return {"sessions_deleted": deleted}
 
 

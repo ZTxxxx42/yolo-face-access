@@ -10,7 +10,12 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import logging
+import os
+import shutil
+import sys
+import tempfile
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -26,11 +31,87 @@ from face_access.infrastructure.logging_setup import log_event, redact_text
 
 _LOGGER = logging.getLogger("face_access.capture")
 _IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".webp"})
+_ASCII_TMP_DIR_NAME = "face-access-tmp"
 
 
 class _SystemClock:
     def now(self) -> datetime:
         return datetime.now(UTC)
+
+
+def _is_windows() -> bool:
+    return sys.platform == "win32"
+
+
+def _capture_is_opened(capture: Any) -> bool:
+    is_opened = getattr(capture, "isOpened", None)
+    return not callable(is_opened) or bool(is_opened())
+
+
+def _release_quietly(capture: Any) -> None:
+    release = getattr(capture, "release", None)
+    if callable(release):
+        with contextlib.suppress(Exception):
+            release()
+
+
+def _windows_short_path(path: Path) -> Path | None:
+    """Windows 下获取 8.3 短路径；非 Windows、失败或短路径仍含非 ASCII 时返回 None。"""
+    if not _is_windows():
+        return None
+    try:
+        get_short_path = ctypes.windll.kernel32.GetShortPathNameW
+        get_short_path.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+        get_short_path.restype = ctypes.c_uint32
+        buffer = ctypes.create_unicode_buffer(32768)
+        written = get_short_path(str(path), buffer, len(buffer))
+        if written == 0 or written >= len(buffer):
+            return None
+        short = Path(buffer.value)
+    except Exception:  # noqa: BLE001 - 短路径仅作尽力而为的优化
+        return None
+    if short == path or not str(short).isascii():
+        return None
+    return short
+
+
+def _ascii_temp_candidates() -> list[Path]:
+    """按可靠性排序的候选 ASCII 临时根目录（不新增配置项）。"""
+    candidates: list[Path] = []
+    if _is_windows():
+        program_data = os.environ.get("PROGRAMDATA", "").strip()
+        if program_data:
+            candidates.append(Path(program_data) / _ASCII_TMP_DIR_NAME)
+        public_dir = os.environ.get("PUBLIC", "").strip()
+        if public_dir:
+            candidates.append(Path(public_dir) / _ASCII_TMP_DIR_NAME)
+        system_drive = os.environ.get("SYSTEMDRIVE", "C:").strip() or "C:"
+        candidates.append(Path(f"{system_drive}\\{_ASCII_TMP_DIR_NAME}"))
+    temp_root = Path(tempfile.gettempdir())
+    if str(temp_root).isascii():
+        candidates.append(temp_root / _ASCII_TMP_DIR_NAME)
+    if not _is_windows():
+        candidates.append(Path("/tmp") / _ASCII_TMP_DIR_NAME)
+        candidates.append(Path("/var/tmp") / _ASCII_TMP_DIR_NAME)
+    return candidates
+
+
+def _ascii_temp_root(explicit_root: Path | None = None) -> Path | None:
+    """返回可写且路径全为 ASCII 的临时根目录；找不到时返回 None。"""
+    candidates = [explicit_root] if explicit_root is not None else _ascii_temp_candidates()
+    for candidate in candidates:
+        if candidate is None or not str(candidate).isascii():
+            continue
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+            fd, probe = tempfile.mkstemp(prefix=".probe-", dir=str(candidate))
+            os.close(fd)
+            Path(probe).unlink(missing_ok=True)
+        except OSError:
+            continue
+        if candidate.is_dir():
+            return candidate
+    return None
 
 
 def _read_image_file(path: Path) -> np.ndarray | None:
@@ -70,6 +151,7 @@ class FileFrameSource:
         sleep: Callable[[float], None] = time.sleep,
         capture_factory: Callable[[Path], Any] | None = None,
         logger: logging.Logger | None = None,
+        ascii_tmp_root: str | Path | None = None,
     ) -> None:
         self._path = Path(path)
         self._fps = float(fps)
@@ -80,9 +162,11 @@ class FileFrameSource:
         self._sleep = sleep
         self._capture_factory = capture_factory
         self._logger = logger if logger is not None else _LOGGER
+        self._ascii_tmp_root = Path(ascii_tmp_root) if ascii_tmp_root is not None else None
         self._opened = False
         self._kind: str | None = None
         self._capture: Any = None
+        self._temp_dir: Path | None = None
         self._frame_id = 0
         self._next_deadline: float | None = None
         self._images: list[Path] = []
@@ -163,28 +247,115 @@ class FileFrameSource:
     def _open_video_capture(self) -> None:
         if self._capture_factory is not None:
             capture = self._capture_factory(self._path)
-        else:
-            capture = cv2.VideoCapture(str(self._path))
-        is_opened = getattr(capture, "isOpened", None)
-        if callable(is_opened) and not bool(is_opened()):
-            release = getattr(capture, "release", None)
-            if callable(release):
-                with contextlib.suppress(Exception):
-                    release()
-            raise FrameSourceError(f"无法打开视频文件：{self._path}")
-        self._capture = capture
+            if not _capture_is_opened(capture):
+                _release_quietly(capture)
+                raise FrameSourceError(f"无法打开视频文件：{self._path}")
+            self._capture = capture
+            return
+
+        capture = self._try_open_video(self._path)
+        if capture is not None:
+            self._capture = capture
+            return
+        if not (_is_windows() or not str(self._path).isascii()):
+            raise FrameSourceError(self._video_open_error_message())
+
+        capture, redirect_detail = self._open_via_ascii_redirect()
+        if capture is not None:
+            self._capture = capture
+            return
+        self._cleanup_ascii_temp()
+        raise FrameSourceError(self._video_open_error_message(redirect_detail))
+
+    def _try_open_video(self, path: Path) -> Any | None:
+        try:
+            capture = cv2.VideoCapture(str(path))
+        except Exception:  # noqa: BLE001 - OpenCV 后端可能抛出异常
+            self._logger.debug("打开视频文件异常：%s", path, exc_info=True)
+            return None
+        if _capture_is_opened(capture):
+            return capture
+        _release_quietly(capture)
+        return None
+
+    def _open_via_ascii_redirect(self) -> tuple[Any | None, str | None]:
+        """直接打开失败后的 ASCII 路径重定向：先 8.3 短路径，再复制临时副本。"""
+        short_path = _windows_short_path(self._path)
+        if short_path is not None:
+            capture = self._try_open_video(short_path)
+            if capture is not None:
+                log_event(
+                    self._logger,
+                    logging.INFO,
+                    "file_source_video_redirected",
+                    "视频路径含非 ASCII 字符，已改用 Windows 短路径打开",
+                    source=self._path.name,
+                    mode="short_path",
+                )
+                return capture, None
+        try:
+            ascii_path = self._copy_video_to_ascii_temp()
+        except FrameSourceError as exc:
+            return None, str(exc)
+        capture = self._try_open_video(ascii_path)
+        if capture is not None:
+            log_event(
+                self._logger,
+                logging.INFO,
+                "file_source_video_redirected",
+                "视频路径含非 ASCII 字符，已复制到 ASCII 临时目录打开",
+                source=self._path.name,
+                mode="temp_copy",
+            )
+            return capture, None
+        self._cleanup_ascii_temp()
+        return None, "已尝试 8.3 短路径与复制到 ASCII 临时目录，仍无法打开"
+
+    def _copy_video_to_ascii_temp(self) -> Path:
+        root = _ascii_temp_root(self._ascii_tmp_root)
+        if root is None:
+            raise FrameSourceError(
+                "未找到可写的 ASCII 临时目录（已尝试 ProgramData/系统盘/tempfile 目录）"
+            )
+        temp_dir = Path(tempfile.mkdtemp(prefix="face-access-", dir=str(root)))
+        suffix = self._path.suffix if self._path.suffix.isascii() else ""
+        target = temp_dir / f"video{suffix}"
+        try:
+            shutil.copyfile(self._path, target)
+        except OSError as exc:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            raise FrameSourceError(f"复制视频到 ASCII 临时目录失败：{exc}") from exc
+        self._temp_dir = temp_dir
+        return target
+
+    def _cleanup_ascii_temp(self) -> None:
+        temp_dir = self._temp_dir
+        self._temp_dir = None
+        if temp_dir is not None:
+            with contextlib.suppress(OSError):
+                shutil.rmtree(temp_dir, ignore_errors=True)
+
+    def _video_open_error_message(self, detail: str | None = None) -> str:
+        reason = "OpenCV 无法打开该视频路径"
+        if detail:
+            reason = f"{reason}（{detail}）"
+        return (
+            f"无法打开视频文件：{self._path}（原因：{reason}；"
+            "建议：确认文件格式受支持；Windows 下可尝试将视频移至仅含 ASCII 字符的路径，"
+            "或改用 RTSP 视频源）"
+        )
 
     def _release_capture(self) -> None:
         capture = self._capture
         self._capture = None
-        if capture is None:
-            return
-        release = getattr(capture, "release", None)
-        if callable(release):
-            try:
-                release()
-            except Exception:  # noqa: BLE001
-                self._logger.debug("释放视频句柄异常", exc_info=True)
+        if capture is not None:
+            release = getattr(capture, "release", None)
+            if callable(release):
+                try:
+                    release()
+                except Exception:  # noqa: BLE001
+                    self._logger.debug("释放视频句柄异常", exc_info=True)
+        self._cleanup_ascii_temp()
 
     def close(self) -> None:
         self._release_capture()

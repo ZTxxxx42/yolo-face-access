@@ -4,7 +4,6 @@
  * 路由 query 为筛选与分页的单一事实源，刷新与前进后退均可还原。
  */
 import { Download, Refresh, Search, View } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -519,13 +518,13 @@ onBeforeUnmount(() => {
 
           <el-table-column label="人员编号" width="104">
             <template #default="{ row }">
-              <span class="mono">{{ rowNo(row) }}</span>
+              <span class="mono">{{ rowNo(row as EventSummary) }}</span>
             </template>
           </el-table-column>
 
           <el-table-column label="姓名" min-width="100" show-overflow-tooltip>
             <template #default="{ row }">
-              <span :class="{ 'cell-dim': !row.person_name }">{{ rowName(row) }}</span>
+              <span :class="{ 'cell-dim': !row.person_name }">{{ rowName(row as EventSummary) }}</span>
             </template>
           </el-table-column>
 
@@ -571,7 +570,7 @@ onBeforeUnmount(() => {
                 type="button"
                 class="thumb-btn"
                 :aria-label="`查看 ${formatDateTime(row.occurred_at)} 的抓拍大图`"
-                @click="openLightbox(row)"
+                @click="openLightbox(row as EventSummary)"
               >
                 <SnapshotImage
                   :url="row.snapshot_url"
@@ -586,7 +585,7 @@ onBeforeUnmount(() => {
 
           <el-table-column label="操作" width="76" align="center" fixed="right">
             <template #default="{ row }">
-              <el-button link type="primary" size="small" :icon="View" @click="openDetail(row)">
+              <el-button link type="primary" size="small" :icon="View" @click="openDetail(row as EventSummary)">
                 详情
               </el-button>
             </template>

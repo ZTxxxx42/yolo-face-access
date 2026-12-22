@@ -8,7 +8,10 @@
 # 说明：
 #   - 模型冒烟测试使用 @pytest.mark.models，依赖不入库的真实 ONNX 权重（ADR-0006），CI 不运行；
 #     无 models/manifest.json 时对应用例应自动跳过（DESIGN 10.1）。
-#   - 前端 job 待 M6（Vue 3 + Vite SPA）落地后再加入本工作流。
+#   - 前端 job（M6 已落地）：Node 22 LTS + `npm ci` → `npm run build`（vue-tsc 类型检查 + vite build）
+#     → `npm test`（Vitest + happy-dom）→ Playwright E2E（Chromium；vite preview 托管生产构建产物，
+#     用例通过 page.route mock /api/**，不依赖后端进程、数据库与模型权重）。
+#     失败时上传 playwright-report 与 test-results 便于排查。
 #   - 依赖与供应链安全扫描（pip-audit / npm audit）为可选开发检查，第一版 CI 不强制（DESIGN 9.5）。
 
 name: CI
@@ -71,3 +74,56 @@ jobs:
       - name: 运行测试（unit / integration / e2e）
         # 不加 `-m models`：模型冒烟测试在无权重环境下自动跳过；CI 不下载、不运行真实模型推理
         run: uv run pytest -q
+
+  frontend:
+    name: 前端（Node 22：build / vitest / Playwright E2E）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Vite 与 Playwright 的常见约定：禁用交互、启用 CI 模式（Playwright 的 forbidOnly / 重试 / 单 worker 均读取该变量）
+      CI: "true"
+    defaults:
+      run:
+        # 仅作用于 run 步骤；uses 步骤（setup-node 缓存路径、upload-artifact 路径）仍以仓库根目录为基准
+        working-directory: frontend
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js 22
+        # 选 22 LTS（而非开发机 26）以覆盖更稳定、更常见的运行时；Vite 7 要求 Node 20.19+ / 22.12+
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 安装前端依赖（严格按 package-lock.json）
+        run: npm ci
+
+      - name: 类型检查与生产构建（vue-tsc + vite build）
+        run: npm run build
+
+      - name: 前端单元测试（Vitest）
+        # Vitest + happy-dom，不依赖后端与模型权重
+        run: npm test
+
+      - name: 安装 Playwright Chromium 及系统依赖
+        run: npx playwright install --with-deps chromium
+
+      - name: 前端 E2E 测试（Playwright）
+        # playwright.config.ts 的 webServer 会先 `npm run build` 再 `vite preview` 托管产物，
+        # 用例通过 page.route mock /api/**，不需要后端进程、数据库与模型权重
+        run: npm run test:e2e
+
+      - name: 上传 E2E 报告与失败产物
+        # 仅失败时上传，便于排查；目录不存在时忽略（例如在更早步骤失败、尚未生成报告）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-e2e-artifacts
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

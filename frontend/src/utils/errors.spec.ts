@@ -107,6 +107,12 @@ describe('friendlyMessage', () => {
     expect(friendlyMessage(makeError({ code: 'snapshot_unavailable' }))).toContain('抓拍图')
   })
 
+  it('保留期清理冲突给出中文提示（不依赖后端 message）', () => {
+    expect(
+      friendlyMessage(makeError({ status: 409, code: 'retention_already_running', message: '' })),
+    ).toBe('保留期清理正在执行中，请稍后再试')
+  })
+
   it('登录限流附带重试秒数', () => {
     const message = friendlyMessage(
       makeError({ code: 'too_many_login_attempts', details: { retry_after_seconds: 60 } }),

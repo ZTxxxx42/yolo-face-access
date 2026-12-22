@@ -44,6 +44,7 @@ ERROR_STATUS_CODES: dict[str, int] = {
     # 409
     "person_no_conflict": 409,
     "template_limit_reached": 409,
+    "retention_already_running": 409,
     # 413
     "payload_too_large": 413,
     "request_body_too_large": 413,

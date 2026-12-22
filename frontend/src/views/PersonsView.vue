@@ -4,7 +4,6 @@
  * 列表提供查看详情、编辑（先取详情）、启用/停用；按业务规则不提供删除入口（DELETE 返回 405）。
  */
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -361,7 +360,7 @@ onBeforeUnmount(() => {
               <span class="cell-tpl">
                 <span class="mono cell-tpl__total">{{ row.template_count }}</span>
                 <span class="cell-tpl__sep">/</span>
-                <span class="mono cell-tpl__usable" :class="`is-${templateTone(row)}`">
+                <span class="mono cell-tpl__usable" :class="`is-${templateTone(row as PersonListItem)}`">
                   {{ row.usable_template_count }}
                 </span>
               </span>
@@ -386,7 +385,7 @@ onBeforeUnmount(() => {
                   size="small"
                   :loading="editLoadingId === row.id"
                   :disabled="togglingId === row.id"
-                  @click="openEdit(row)"
+                  @click="openEdit(row as PersonListItem)"
                 >
                   编辑
                 </el-button>
@@ -396,7 +395,7 @@ onBeforeUnmount(() => {
                   size="small"
                   :loading="togglingId === row.id"
                   :disabled="editLoadingId === row.id"
-                  @click="toggleStatus(row)"
+                  @click="toggleStatus(row as PersonListItem)"
                 >
                   {{ row.status === 'active' ? '停用' : '启用' }}
                 </el-button>

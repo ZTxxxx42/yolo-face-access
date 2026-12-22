@@ -3,7 +3,6 @@
  * 强制改密页：must_change_password=true 时，除本页与退出登录外不可访问其他页面（由全局守卫保证）。
  * 改密成功后刷新 /api/auth/me 状态并进入主界面。
  */
-import { ElMessage } from 'element-plus'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 

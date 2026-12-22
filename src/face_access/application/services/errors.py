@@ -117,6 +117,13 @@ class TemplateLimitError(AppError):
         super().__init__(message, code="template_limit_reached", details={"limit": limit})
 
 
+class RetentionAlreadyRunningError(ConflictAppError):
+    """保留期清理正在执行，无法再次触发（409 retention_already_running）。"""
+
+    def __init__(self, message: str = "保留期清理正在执行中，请稍后再试") -> None:
+        super().__init__(message, code="retention_already_running")
+
+
 class InvalidOldPasswordError(AppError):
     """修改口令时旧口令不正确（422 invalid_old_password）。"""
 
@@ -224,6 +231,7 @@ __all__ = [
     "PersonNoConflictError",
     "QualityRejectedError",
     "RateLimitedError",
+    "RetentionAlreadyRunningError",
     "SnapshotUnavailableError",
     "StartupError",
     "TemplateLimitError",

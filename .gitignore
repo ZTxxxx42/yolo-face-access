@@ -31,6 +31,11 @@ models/manifest.json
 # 前端
 frontend/node_modules/
 frontend/dist/
+# 前端 E2E（Playwright）产物：浏览器二进制装在用户缓存目录，报告/追踪/失败截图不入库
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/playwright/.cache/
 
 # IDE / 系统
 .idea/

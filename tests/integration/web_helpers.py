@@ -275,7 +275,7 @@ def create_web_client(
     clock: FakeClock | None = None,
     password_hasher: Any | None = None,
     initialize_admin: bool = True,
-    max_templates_per_person: int = 20,
+    max_templates_per_person: int | None = None,
     use_real_hasher: bool = False,
     enter_lifespan: bool = False,
     start_lifespan_scheduler: bool = False,

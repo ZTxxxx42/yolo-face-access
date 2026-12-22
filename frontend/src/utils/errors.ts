@@ -143,6 +143,8 @@ export function friendlyMessage(error: ApiError): string {
         : '摄像头当前不可用，请确认摄像头已连接且未被其他程序占用后重试。'
     case 'inference_unavailable':
       return '推理服务暂不可用，请稍后重试。'
+    case 'retention_already_running':
+      return '保留期清理正在执行中，请稍后再试'
     case 'snapshot_unavailable':
       return '抓拍图不可用，可能已过期清理或文件缺失。'
     case 'too_many_login_attempts': {

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
+import tempfile
 import threading
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +31,7 @@ from face_access.infrastructure.capture import (
     build_ffmpeg_capture_options,
     create_frame_source,
 )
+from face_access.infrastructure.capture import file_source as file_source_module
 from face_access.infrastructure.capture import rtsp_source as rtsp_module
 from face_access.infrastructure.config import ActuatorConfig, CameraConfig, LivenessConfig
 from face_access.infrastructure.vision import (
@@ -675,6 +679,254 @@ class TestFileFrameSourceVideo:
         source.close()
         assert source.opened is False
         assert source.kind is None
+
+
+# ---------------------------------------------------------------------------
+# FileFrameSource：Windows 非 ASCII 视频路径重定向
+# ---------------------------------------------------------------------------
+def _create_ascii_tmp_root() -> Path:
+    """在测试环境可用的 ASCII 基目录下创建临时目录（兼容 Windows 中文用户名）。"""
+    bases = [
+        Path(tempfile.gettempdir()),
+        Path(os.environ.get("PROGRAMDATA", "")),
+        Path(os.environ.get("PUBLIC", "")),
+        Path("/tmp"),
+    ]
+    for base in bases:
+        if not str(base).strip() or not str(base).isascii() or not base.is_dir():
+            continue
+        try:
+            return Path(tempfile.mkdtemp(prefix="face-access-test-", dir=str(base)))
+        except OSError:
+            continue
+    raise RuntimeError("测试环境没有可用的 ASCII 临时目录")
+
+
+@pytest.fixture
+def ascii_tmp_root() -> Iterator[Path]:
+    root = _create_ascii_tmp_root()
+    try:
+        yield root
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def _make_chinese_video_path(tmp_path: Path, content: bytes = b"fake-video") -> Path:
+    directory = tmp_path / "中文目录"
+    directory.mkdir(parents=True, exist_ok=True)
+    video = directory / "测试视频.mp4"
+    video.write_bytes(content)
+    return video
+
+
+class TestFileFrameSourceVideoAsciiRedirect:
+    def test_direct_open_in_chinese_path_succeeds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        video = _make_chinese_video_path(tmp_path)
+        image = make_image(16, 12, seed=1)
+        cap = FakeVideoCapture([image])
+        calls: list[str] = []
+
+        def fake_capture(source: str) -> FakeVideoCapture:
+            calls.append(source)
+            return cap
+
+        monkeypatch.setattr(file_source_module.cv2, "VideoCapture", fake_capture)
+        source = FileFrameSource(video, loop=False, realtime=False)
+        source.open()
+        assert calls == [str(video)]
+        frame = source.read()
+        assert frame is not None
+        assert np.array_equal(frame.image, image)
+        source.close()
+
+    def test_fallback_copies_to_ascii_temp_and_cleans_up(
+        self,
+        tmp_path: Path,
+        ascii_tmp_root: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        caplog.set_level(logging.INFO)
+        video = _make_chinese_video_path(tmp_path, b"fake-video-bytes")
+        image = make_image(16, 12, seed=2)
+        calls: list[str] = []
+        copied_content: list[bytes] = []
+        success_path: list[Path] = []
+
+        def fake_capture(source: str) -> FakeVideoCapture:
+            calls.append(source)
+            if not source.isascii():
+                return FakeVideoCapture(is_open=False)
+            path = Path(source)
+            copied_content.append(path.read_bytes())
+            success_path.append(path)
+            return FakeVideoCapture([image])
+
+        monkeypatch.setattr(file_source_module, "_windows_short_path", lambda _path: None)
+        monkeypatch.setattr(file_source_module.cv2, "VideoCapture", fake_capture)
+        source = FileFrameSource(
+            video, loop=False, realtime=False, ascii_tmp_root=ascii_tmp_root
+        )
+        source.open()
+        assert len(calls) == 2
+        assert calls[0] == str(video)
+        assert calls[1].isascii()
+        assert copied_content == [b"fake-video-bytes"]
+        assert success_path[0].is_relative_to(ascii_tmp_root)
+        assert success_path[0].exists()
+        assert video.exists()
+
+        redirected = find_logs(caplog, "file_source_video_redirected")
+        assert len(redirected) == 1
+        assert redirected[0].mode == "temp_copy"
+        assert redirected[0].source == video.name
+
+        frame = source.read()
+        assert frame is not None
+        assert np.array_equal(frame.image, image)
+        temp_dir = success_path[0].parent
+        source.close()
+        assert not temp_dir.exists()
+        assert video.exists()
+        assert list(ascii_tmp_root.iterdir()) == []
+
+    def test_short_path_redirect_success(
+        self,
+        tmp_path: Path,
+        ascii_tmp_root: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        caplog.set_level(logging.INFO)
+        video = _make_chinese_video_path(tmp_path)
+        short_path = ascii_tmp_root / "SHORT~1.MP4"
+        image = make_image(16, 12, seed=3)
+        calls: list[str] = []
+
+        def fake_capture(source: str) -> FakeVideoCapture:
+            calls.append(source)
+            if source == str(short_path):
+                return FakeVideoCapture([image])
+            return FakeVideoCapture(is_open=False)
+
+        monkeypatch.setattr(file_source_module, "_is_windows", lambda: True)
+        monkeypatch.setattr(
+            file_source_module, "_windows_short_path", lambda _path: short_path
+        )
+        monkeypatch.setattr(file_source_module.cv2, "VideoCapture", fake_capture)
+        source = FileFrameSource(video, loop=False, realtime=False)
+        source.open()
+        assert calls == [str(video), str(short_path)]
+        assert source.read() is not None
+        redirected = find_logs(caplog, "file_source_video_redirected")
+        assert len(redirected) == 1
+        assert redirected[0].mode == "short_path"
+        source.close()
+        assert list(ascii_tmp_root.iterdir()) == []
+
+    def test_all_strategies_fail_raises_clear_error_and_cleans_temp(
+        self,
+        tmp_path: Path,
+        ascii_tmp_root: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        video = _make_chinese_video_path(tmp_path)
+        calls: list[str] = []
+
+        def fake_capture(source: str) -> FakeVideoCapture:
+            calls.append(source)
+            return FakeVideoCapture(is_open=False)
+
+        monkeypatch.setattr(file_source_module, "_windows_short_path", lambda _path: None)
+        monkeypatch.setattr(file_source_module.cv2, "VideoCapture", fake_capture)
+        source = FileFrameSource(
+            video, loop=False, realtime=False, ascii_tmp_root=ascii_tmp_root
+        )
+        with pytest.raises(FrameSourceError) as exc_info:
+            source.open()
+        message = str(exc_info.value)
+        assert "无法打开视频文件" in message
+        assert str(video) in message
+        assert "ASCII" in message
+        assert "RTSP" in message
+        assert len(calls) == 2
+        assert source.opened is False
+        assert source.kind is None
+        assert list(ascii_tmp_root.iterdir()) == []
+        assert video.exists()
+
+    def test_no_ascii_temp_root_raises_clear_error(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        video = _make_chinese_video_path(tmp_path)
+        non_ascii_root = tmp_path / "中文临时目录"
+
+        def fake_capture(_source: str) -> FakeVideoCapture:
+            return FakeVideoCapture(is_open=False)
+
+        monkeypatch.setattr(file_source_module, "_windows_short_path", lambda _path: None)
+        monkeypatch.setattr(file_source_module.cv2, "VideoCapture", fake_capture)
+        source = FileFrameSource(
+            video, loop=False, realtime=False, ascii_tmp_root=non_ascii_root
+        )
+        with pytest.raises(FrameSourceError) as exc_info:
+            source.open()
+        message = str(exc_info.value)
+        assert "无法打开视频文件" in message
+        assert str(video) in message
+        assert "ASCII 临时目录" in message
+        assert "RTSP" in message
+        assert not non_ascii_root.exists()
+
+    def test_ascii_path_failure_on_non_windows_does_not_copy(
+        self, ascii_tmp_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        video = ascii_tmp_root / "clip.mp4"
+        video.write_bytes(b"fake-video")
+        calls: list[str] = []
+
+        def fake_capture(source: str) -> FakeVideoCapture:
+            calls.append(source)
+            return FakeVideoCapture(is_open=False)
+
+        monkeypatch.setattr(file_source_module, "_is_windows", lambda: False)
+        monkeypatch.setattr(file_source_module.cv2, "VideoCapture", fake_capture)
+        source = FileFrameSource(video, loop=False, realtime=False)
+        with pytest.raises(FrameSourceError, match="无法打开视频文件"):
+            source.open()
+        assert calls == [str(video)]
+
+    def test_open_real_video_in_chinese_path(
+        self, tmp_path: Path, ascii_tmp_root: Path
+    ) -> None:
+        ascii_video = ascii_tmp_root / "source.mp4"
+        writer = cv2.VideoWriter(
+            str(ascii_video), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (32, 24)
+        )
+        if not writer.isOpened():
+            pytest.skip("当前 OpenCV 构建没有可用的 mp4v 编码器")
+        try:
+            for value in (10, 20, 30):
+                writer.write(solid_image(value, width=32, height=24))
+        finally:
+            writer.release()
+
+        video = _make_chinese_video_path(tmp_path, ascii_video.read_bytes())
+        source = FileFrameSource(
+            video, loop=False, realtime=False, ascii_tmp_root=ascii_tmp_root
+        )
+        source.open()
+        try:
+            frame = source.read()
+            assert frame is not None
+            assert frame.image.shape == (24, 32, 3)
+        finally:
+            source.close()
+        assert video.exists()
 
 
 # ---------------------------------------------------------------------------

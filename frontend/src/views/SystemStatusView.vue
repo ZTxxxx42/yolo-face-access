@@ -2,14 +2,18 @@
 /**
  * 系统状态：展示 `GET /api/system/status` 的 Web 版本/时间/保留期清理摘要与推理健康信息。
  * - 数据来自共享 store（布局层每 5 秒轮询，本页挂载时立即补拉，并支持手动刷新）；
+ * - 保留期区域支持手动触发一次清理（`POST /api/system/retention/run`），成功后刷新状态；
  * - 已知字段做友好展示，全部字段额外用 JsonTree 通用折叠展示，未知/新增字段不会导致报错。
  */
-import { Odometer, Refresh, Warning } from '@element-plus/icons-vue'
+import { Delete, Odometer, Refresh, Warning } from '@element-plus/icons-vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
+import { runRetention } from '@/api/system'
 import JsonTree from '@/components/JsonTree.vue'
 import StatusPill from '@/components/StatusPill.vue'
 import { refreshSystemStatus, SYSTEM_POLL_INTERVAL_MS, systemState } from '@/stores/system'
+import type { RetentionRunResult } from '@/types/api'
+import { describeError } from '@/utils/errors'
 import {
   formatClock,
   formatDateTime,
@@ -101,6 +105,61 @@ const pollIntervalText = computed(() => `${Math.round(SYSTEM_POLL_INTERVAL_MS / 
 
 function manualRefresh(): void {
   void refreshSystemStatus({ manual: true })
+}
+
+/* ---------- 手动触发保留期清理 ---------- */
+const retentionRunning = ref(false)
+
+function retentionSummaryText(summary: RetentionRunResult): string {
+  const events = getNumber(summary, 'events_deleted') ?? 0
+  const snapshots = getNumber(summary, 'snapshots_expired') ?? 0
+  const orphans = getNumber(summary, 'orphan_files_deleted') ?? 0
+  const sessions = getNumber(summary, 'sessions_deleted') ?? 0
+  const errors = getNumber(summary, 'errors') ?? 0
+  const duration = getNumber(summary, 'duration_ms')
+  const parts = [
+    `过期事件 ${events} 条`,
+    `过期抓拍 ${snapshots} 条`,
+    `孤立文件 ${orphans} 个`,
+    `过期会话 ${sessions} 条`,
+  ]
+  if (duration !== null) parts.push(`耗时 ${formatDurationMs(duration)}`)
+  const suffix = errors > 0 ? `，其中 ${errors} 个环节出错` : ''
+  return `保留期清理完成：${parts.join('、')}${suffix}`
+}
+
+async function runRetentionNow(): Promise<void> {
+  if (retentionRunning.value) return
+  try {
+    await ElMessageBox.confirm(
+      '将立即执行一次保留期清理：删除已过期的通行事件、抓拍图片、孤立文件与过期会话。此操作不可撤销，确定继续吗？',
+      '立即清理保留期数据',
+      {
+        confirmButtonText: '确认清理',
+        cancelButtonText: '取消',
+        type: 'warning',
+        distinguishCancelAndClose: true,
+      },
+    )
+  } catch {
+    return
+  }
+  retentionRunning.value = true
+  try {
+    const summary = await runRetention()
+    const text = retentionSummaryText(summary)
+    if ((getNumber(summary, 'errors') ?? 0) > 0) {
+      ElMessage.warning(text)
+    } else {
+      ElMessage.success(text)
+    }
+    // 复用页面已有刷新逻辑，让最近清理摘要与布局层状态灯同步更新。
+    await refreshSystemStatus({ manual: true })
+  } catch (error) {
+    ElMessage.error(describeError(error, '触发保留期清理失败，请稍后重试'))
+  } finally {
+    retentionRunning.value = false
+  }
 }
 
 function formatSummaryValue(entry: KnownSummaryEntry): string {
@@ -389,9 +448,22 @@ function boolText(value: boolean | null): string {
 
       <!-- 保留期清理 -->
       <section class="fa-panel">
-        <header class="fa-panel__head">
-          <h2 class="fa-panel__title">最近保留期清理</h2>
-          <span class="fa-panel__meta">定时清理过期抓拍文件与历史记录</span>
+        <header class="fa-panel__head retention__head">
+          <div class="retention__heading">
+            <h2 class="fa-panel__title">最近保留期清理</h2>
+            <span class="fa-panel__meta">定时清理过期抓拍文件与历史记录，也可手动立即执行</span>
+          </div>
+          <el-button
+            class="retention__run"
+            type="warning"
+            plain
+            :icon="Delete"
+            :loading="retentionRunning"
+            :disabled="retentionRunning"
+            @click="runRetentionNow"
+          >
+            {{ retentionRunning ? '清理中…' : '立即清理' }}
+          </el-button>
         </header>
         <div class="fa-panel__body retention">
           <template v-if="!lastRunAt">
@@ -791,6 +863,22 @@ function boolText(value: boolean | null): string {
 }
 
 /* ---- 保留期 ---- */
+.retention__head {
+  flex-wrap: wrap;
+}
+
+.retention__heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.retention__run {
+  flex: none;
+}
+
 .retention {
   display: flex;
   flex-direction: column;

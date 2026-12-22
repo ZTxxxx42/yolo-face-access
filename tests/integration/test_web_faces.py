@@ -349,6 +349,47 @@ def test_upload_inference_unavailable_returns_503(web: WebTestApp, person: dict)
     assert web.components.repos.face_template.list_by_person(person["id"]) == []
 
 
+def test_upload_template_limit_from_config(tmp_path: Path, write_config) -> None:
+    web = create_web_client(
+        tmp_path, write_config, overrides={"web": {"max_templates_per_person": 2}}
+    )
+    try:
+        assert web.settings.web.max_templates_per_person == 2
+        authenticate(web.client)
+        person = create_person(
+            web.client, person_no="P1", name="甲", headers={"Origin": ORIGIN}
+        ).json()
+        person_id = person["id"]
+        assert upload_face(web.client, person_id).status_code == 201
+        assert upload_face(web.client, person_id).status_code == 201
+        resp = upload_face(web.client, person_id)
+        error = _assert_error(resp, status=409, code="template_limit_reached")
+        assert error["details"]["limit"] == 2
+    finally:
+        web.close()
+
+
+def test_explicit_max_templates_overrides_config(tmp_path: Path, write_config) -> None:
+    web = create_web_client(
+        tmp_path,
+        write_config,
+        overrides={"web": {"max_templates_per_person": 5}},
+        max_templates_per_person=1,
+    )
+    try:
+        authenticate(web.client)
+        person = create_person(
+            web.client, person_no="P1", name="甲", headers={"Origin": ORIGIN}
+        ).json()
+        person_id = person["id"]
+        assert upload_face(web.client, person_id).status_code == 201
+        resp = upload_face(web.client, person_id)
+        error = _assert_error(resp, status=409, code="template_limit_reached")
+        assert error["details"]["limit"] == 1
+    finally:
+        web.close()
+
+
 def test_upload_template_limit(tmp_path: Path, write_config) -> None:
     web = create_web_client(tmp_path, write_config, max_templates_per_person=2)
     try:

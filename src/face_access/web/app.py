@@ -17,7 +17,6 @@ from face_access.application.services.errors import (
     MethodNotAllowedAppError,
     NotFoundAppError,
 )
-from face_access.application.services.face_service import DEFAULT_MAX_TEMPLATES_PER_PERSON
 from face_access.application.services.protocols import (
     EmbeddingEncoder,
     ImageValidator,
@@ -113,7 +112,7 @@ def create_app(
     scheduler_sleep: Callable[[float], Awaitable[None]] | None = None,
     retention_sleep: Callable[[float], Awaitable[None]] | None = None,
     retention_batch_delay_seconds: float = 0.05,
-    max_templates_per_person: int = DEFAULT_MAX_TEMPLATES_PER_PERSON,
+    max_templates_per_person: int | None = None,
 ) -> FastAPI:
     """构造 Web 应用。
 

@@ -1,7 +1,5 @@
 <script setup lang="ts">
 /** 顶栏「修改口令」弹窗：包裹 PasswordForm（关闭时销毁，避免残留输入）。 */
-import { ElMessage } from 'element-plus'
-
 import { authState } from '@/stores/auth'
 
 import PasswordForm from './PasswordForm.vue'

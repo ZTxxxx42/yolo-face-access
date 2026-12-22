@@ -570,9 +570,9 @@ flowchart TD
 
 清理要点：
 
-- **清理任务归属 Web 管理服务**（单写者原则之一），在 FastAPI 生命周期内以 asyncio 后台任务运行，不引入 APScheduler 等额外依赖；每天只跑一次，下一次触发时间按本地时区计算。
+- **清理任务归属 Web 管理服务**（单写者原则之一），在 FastAPI 生命周期内以 asyncio 后台任务运行，不引入 APScheduler 等额外依赖；每天只跑一次，下一次触发时间按本地时区计算。另提供管理员端点 `POST /api/system/retention/run` 手动触发同一次清理：清理核心同步执行并置于线程池，不阻塞事件循环；通过线程锁与每日调度器互斥（调度器等待前一次结束，手动触发在运行中立即返回 409 `retention_already_running`）。
 - **先删图、后删事件**：抓拍图默认保留 30 天、**通行事件**默认保留 90 天。第 31~90 天之间事件仍在但抓拍图已被清理，事件详情页显示"抓拍图已超过保留期"。
-- **分批提交**：每个批次一个短事务，批间 `await asyncio.sleep(0.05)`，避免长时间占用 SQLite 写锁影响推理服务写入事件。
+- **分批提交**：每个批次一个短事务，批间短暂等待（默认 50 ms，在清理工作线程内休眠），避免长时间占用 SQLite 写锁影响推理服务写入事件。
 - **幂等可重入**：重复执行、中途失败后重跑都安全；不依赖内存状态。清理对象以事件表为准，孤儿文件扫描只是兜底（如"文件已写、事件行未写"的异常残留）。
 - **不清理的对象**：人脸注册照（随**人脸模板**存在而存在，删除模板时同步删除）、人员、管理员、配置。`admin_session` 过期清理只是卫生操作，不影响事件保留。
 - 清理截止时间用 UTC 存储的时间比较（`occurred_at < now_utc - days`）；"保留 90 天"按 90×24 小时滚动窗口解释，而非按自然日，避免时区歧义。
@@ -908,6 +908,7 @@ erDiagram
 - **RTSP**：OpenCV `cv2.VideoCapture(url, cv2.CAP_FFMPEG)`；通过 `OPENCV_FFMPEG_CAPTURE_OPTIONS` 设置 `rtsp_transport;tcp`（UDP 丢包环境下更稳）与连接超时（`stimeout`/`timeout` 精确键名因 FFmpeg 版本而异，实现时以实际后端为准并做解码确认）。打开失败或读失败 → 释放句柄、退避重连（1 s 起，指数退避到 30 s，带 ±20% 抖动）。目标 IPC 摄像头常见要求：主/子码流选择建议用子码流（720p）做识别，降低解码与带宽压力，写入部署文档。
 - **USB**：`cv2.VideoCapture(index, backend)`；设备不存在/被拔出 → 退避重连；设备重新枚举后索引可能变化，配置项 `camera.usb.index` 固定，文档提示多摄像头机器需确认索引。
 - **视频文件**：按 `camera.file.fps`（默认 15）实时节奏读帧（`realtime: true`）模拟摄像头；读完时 `loop: true` 回到开头并**清空跟踪器状态**（避免片尾片头轨迹串接），`fps <= 0` 表示不限速（测试用）。文件读取出错按重连处理但退避上限较短（避免无意义的 30 s 等待）。
+- **非 ASCII 视频路径（Windows 中文目录等）**：优先直接 `cv2.VideoCapture(str(path))` 并检查 `isOpened()`；仅在直接打开失败且平台为 Windows 或路径含非 ASCII 字符时，先尝试 Windows 8.3 短路径（`GetShortPathNameW`，失败则忽略），仍失败则把视频复制到路径全为 ASCII 的临时目录后再打开（Windows 依次尝试 `%ProgramData%\face-access-tmp`、`%PUBLIC%\face-access-tmp`、系统盘根目录；Linux 为 `tempfile.gettempdir()`/`/tmp`/`/var/tmp` 下的 `face-access-tmp`），临时副本在关闭/释放帧源时删除，不影响原文件。若找不到可写的 ASCII 临时目录或仍无法打开，抛出中文 `FrameSourceError`（含原路径、原因与"移至 ASCII 路径或改用 RTSP"建议）。该回退不新增配置项；Linux 下直接打开成功的行为保持不变。注意：临时副本会占用与源视频等量的磁盘空间，且启动/重开时多一次复制开销，因此 Windows 演示环境仍建议将视频放在纯 ASCII 路径。
 - **重连后的处理**：释放旧输入源；清空 `FrameHub` 最新帧并将状态置为无帧（预览显示"等待画面"）；流水线在无新鲜帧时仅空转；**跟踪器与冷却表不跨断线保留**？——跟踪器必须重置（画面时间轴断裂，旧轨迹位置无意义）；冷却表**保留**，防止断线重连瞬间把同一人重新记一条（冷却仅 5 s，保留无害）。重连成功后第一帧从新检测开始。
 - **健康语义**：`streaming` 且最近一帧不超过 `stall_timeout_s` → `ok`；重连中 → `degraded`；尚未配置/文件结束不循环 → `degraded`。内部健康接口始终返回 HTTP 200（详情在 JSON 的 `status` 字段），便于 Web 端区分"服务挂了"（连接失败）与"服务在但摄像头异常"（`degraded`）。
 
@@ -946,7 +947,7 @@ erDiagram
 
 - 请求/响应体均为 JSON（上传与图片接口除外），字段用 `snake_case`；时间为 ISO-8601 带时区（服务端输出本地时区偏移，如 `2026-12-22T09:30:05+08:00`），日期为 `YYYY-MM-DD`。
 - 分页参数 `page`（从 1 起）、`page_size`（默认 20，最大 200）；分页响应统一 `{"items": [...], "total": 123, "page": 1, "page_size": 20}`。
-- 错误响应统一结构：`{"error": {"code": "validation_error", "message": "人类可读说明", "details": {...可选字段级错误...}, "request_id": "..."}}`。HTTP 状态码：400 请求格式错误、401 未登录/会话失效、403 同源校验失败或已停用、404 不存在、409 冲突（如编号重复）、413 上传过大、415 不支持的媒体类型、422 业务校验失败、429 登录尝试过多、503 依赖的推理服务不可用。`code` 使用稳定的英文枚举（前端据此展示中文文案）。
+- 错误响应统一结构：`{"error": {"code": "validation_error", "message": "人类可读说明", "details": {...可选字段级错误...}, "request_id": "..."}}`。HTTP 状态码：400 请求格式错误、401 未登录/会话失效、403 同源校验失败或已停用、404 不存在、409 冲突（如编号重复、模板数超限、保留期清理正在运行）、413 上传过大、415 不支持的媒体类型、422 业务校验失败、429 登录尝试过多、503 依赖的推理服务不可用。`code` 使用稳定的英文枚举（前端据此展示中文文案）。
 - 鉴权：除 `POST /api/auth/login` 与 `GET /api/healthz` 外，全部要求有效会话 Cookie `fa_session`（`HttpOnly; SameSite=Lax; Path=/`，`Secure` 由配置决定）。
 - 同源防护：所有变更类请求（POST/PATCH/DELETE）必须满足 `Origin`（或 `Referer`）与请求 `Host` 同源，且 `Content-Type` 为 JSON 或 `multipart/form-data`；不满足返回 403。依赖 `SameSite=Lax` Cookie + 同源校验防 CSRF，不引入额外 CSRF Token（SPA 为同源部署，简单可靠）。
 - 请求体大小上限：JSON 1 MB；图片上传 10 MB（`web.max_upload_bytes`）。
@@ -981,7 +982,7 @@ erDiagram
 | 方法与路径 | 请求要点 | 响应要点 |
 | --- | --- | --- |
 | `GET /api/persons/{id}/faces` | — | 200 模板列表：`id, image_url, embedder_version, is_usable（是否与当前模型版本一致）, det_score, blur_score, face_size_px, source, created_at` |
-| `POST /api/persons/{id}/faces` | `multipart/form-data`，字段 `file`：JPEG/PNG/WebP，≤ 10 MB | 201 `{id, image_url, similarity_to_self: 1.0, metrics: {det_score, blur_score, face_size_px, face_ratio}}`；失败 422：`no_face` / `multiple_faces` / `face_too_small` / `face_ratio_too_small` / `blurry` / `low_detection_score`（`details` 带实际指标与阈值）；推理服务不可用 503 `inference_unavailable` |
+| `POST /api/persons/{id}/faces` | `multipart/form-data`，字段 `file`：JPEG/PNG/WebP，≤ 10 MB | 201 `{id, image_url, similarity_to_self: 1.0, metrics: {det_score, blur_score, face_size_px, face_ratio}}`；超过单人模板上限（`web.max_templates_per_person`，默认 20）返回 409 `template_limit_reached`（`details.limit`）；失败 422：`no_face` / `multiple_faces` / `face_too_small` / `face_ratio_too_small` / `blurry` / `low_detection_score`（`details` 带实际指标与阈值）；推理服务不可用 503 `inference_unavailable` |
 | `POST /api/persons/{id}/faces/capture` | 无（空 JSON） | 201 同上；无新鲜帧 503 `camera_unavailable`；质量或人数不合格 422 同上 |
 | `DELETE /api/persons/{id}/faces/{face_id}` | — | 204；删除模板行与图片；递增版本并重载 |
 
@@ -1018,6 +1019,7 @@ Web 管理服务与推理服务 `/internal/faces/extract` 共用同一映射；�
 | --- | --- | --- |
 | `GET /api/healthz` | 无需登录 | 200 `{"status": "ok"}`（仅表明 Web 进程存活，不查依赖） |
 | `GET /api/system/status` | — | 200：`{"web": {"version", "time", "retention": {"last_run_at", "last_summary"}}, "inference": {"reachable": true, ...内部健康 JSON 原样透传...} | {"reachable": false, "error": "..."}}`。用于页面顶部状态条与排障；模型标识、执行器列表、模型版本不匹配的模板数均在内部健康 JSON 的 `models` / `gallery` 节中透传，不单设端点 |
+| `POST /api/system/retention/run` | 需登录；无请求体（仍需同源 `Origin`/`Referer`） | 200 返回本次清理摘要（与 `last_summary` 同形，时间已转本地时区）：`{"started_at", "finished_at", "duration_ms", "snapshots_expired", "orphan_files_deleted", "events_deleted", "sessions_deleted", "errors"}`；与每日调度器互斥，已有清理运行时立即返回 409 `retention_already_running`（不等待）；未登录 401 `unauthenticated`，强制改密会话 403 `password_change_required`，跨源或缺少同源信息 403 `origin_check_failed`。清理在线程池执行，不阻塞事件循环；下次 `GET /api/system/status` 的 `retention.last_summary` 同步更新 |
 
 #### 静态托管
 
@@ -1063,6 +1065,7 @@ Web 管理服务与推理服务 `/internal/faces/extract` 共用同一映射；�
 | `web.session.idle_timeout_minutes` | `120` | 滑动空闲超时 |
 | `web.session.secure` | `false` | HTTPS 部署时置 `true` |
 | `web.max_upload_bytes` | `10485760` | 上传图片上限（10 MB） |
+| `web.max_templates_per_person` | `20` | 单个人员最多人脸模板数（1~200） |
 | `web.login_max_failures` / `web.login_lockout_seconds` | `5` / `60` | 登录失败锁定 |
 | `admin.username` | `admin` | 初始管理员用户名（仅首次初始化生效） |
 | `admin.initial_password` | `null`（推荐用环境变量 `FACE_ACCESS__ADMIN__INITIAL_PASSWORD`） | 首次启动创建管理员用；库中已有时忽略；缺失则启动失败 |

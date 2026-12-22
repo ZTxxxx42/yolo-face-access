@@ -14,10 +14,7 @@ from face_access.application.ports import Clock, MediaStore
 from face_access.application.services.auth_service import AuthService
 from face_access.application.services.embedder import EmbedderVersionTracker
 from face_access.application.services.event_service import EventService
-from face_access.application.services.face_service import (
-    DEFAULT_MAX_TEMPLATES_PER_PERSON,
-    FaceService,
-)
+from face_access.application.services.face_service import FaceService
 from face_access.application.services.notifier import GalleryNotifier
 from face_access.application.services.person_service import PersonService
 from face_access.application.services.protocols import (
@@ -129,7 +126,7 @@ def build_components(
     static_dir: Path | str | None = None,
     run_migrations: bool = True,
     initialize_admin: bool = True,
-    max_templates_per_person: int = DEFAULT_MAX_TEMPLATES_PER_PERSON,
+    max_templates_per_person: int | None = None,
     retention_batch_delay_seconds: float = 0.05,
     retention_sleep: Callable[[float], Awaitable[None]] | None = None,
     scheduler_logger: logging.Logger | None = None,
@@ -209,7 +206,11 @@ def build_components(
             clock=resolved_clock,
             thresholds=thresholds,
             max_upload_bytes=settings.web.max_upload_bytes,
-            max_templates_per_person=max_templates_per_person,
+            max_templates_per_person=(
+                max_templates_per_person
+                if max_templates_per_person is not None
+                else settings.web.max_templates_per_person
+            ),
         )
         event_service = EventService(
             event=repos.event,

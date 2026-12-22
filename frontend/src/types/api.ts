@@ -158,6 +158,18 @@ export interface RetentionSummary {
   [key: string]: unknown
 }
 
+/** `POST /api/system/retention/run` 单次清理摘要（与 status 的 `last_summary` 同形）。 */
+export interface RetentionRunResult extends RetentionSummary {
+  started_at: string
+  finished_at: string
+  duration_ms: number
+  snapshots_expired: number
+  orphan_files_deleted: number
+  events_deleted: number
+  sessions_deleted: number
+  errors: number
+}
+
 export interface WebStatus {
   version?: string
   time?: string

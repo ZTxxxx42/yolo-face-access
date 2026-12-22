@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sqlite3
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from web_helpers import (
     DEFAULT_ADMIN_PASSWORD,
+    ORIGIN,
     FakeClock,
     FakeInferenceClient,
     FastPasswordHasher,
@@ -277,6 +279,102 @@ def test_system_status_reports_retention_summary_after_manual_run(web: WebTestAp
         "sessions_deleted": 0,
         "errors": 0,
     }
+
+
+def test_manual_retention_endpoint_cleans_and_returns_summary(web: WebTestApp) -> None:
+    components = web.components
+    media = components.media
+    media_root = media.root  # type: ignore[attr-defined]
+    old_mtime = BASE_UTC - timedelta(hours=48)
+
+    media.write_bytes("snapshots/2026/01/s1.jpg", b"jpeg-old")
+    _insert_event(
+        web,
+        "e-snap",
+        datetime(2026, 1, 10, 4, tzinfo=UTC),
+        snapshot_path="snapshots/2026/01/s1.jpg",
+    )
+    _insert_event(web, "e-old", datetime(2025, 11, 1, 4, tzinfo=UTC))
+    media.write_bytes("snapshots/orphan-old.jpg", b"orphan-old")
+    _set_mtime(media_root / "snapshots/orphan-old.jpg", old_mtime)
+    admin = components.repos.admin_user.get()
+    assert admin is not None
+    sessions = components.repos.admin_session
+    sessions.create(
+        session_id="sess-expired",
+        admin_id=admin.id,
+        created_at=BASE_UTC - timedelta(hours=40),
+        expires_at=BASE_UTC - timedelta(hours=28),
+    )
+
+    resp = web.client.post("/api/system/retention/run", headers={"Origin": ORIGIN})
+
+    assert resp.status_code == 200, resp.text
+    expected = {
+        "started_at": LOCAL_NOON_ISO,
+        "finished_at": LOCAL_NOON_ISO,
+        "duration_ms": 0,
+        "snapshots_expired": 1,
+        "orphan_files_deleted": 1,
+        "events_deleted": 1,
+        "sessions_deleted": 1,
+        "errors": 0,
+    }
+    assert resp.json() == expected
+    _assert_security_headers(resp)
+    assert not media.exists("snapshots/2026/01/s1.jpg")
+    assert not media.exists("snapshots/orphan-old.jpg")
+    assert components.repos.event.get("e-old") is None
+    record = components.repos.event.get("e-snap")
+    assert record is not None
+    assert record.snapshot_status == "expired"
+    assert record.snapshot_path is None
+    assert sessions.get("sess-expired") is None
+    assert components.retention_service.last_run_at == BASE_UTC
+    status = web.client.get("/api/system/status").json()
+    assert status["web"]["retention"]["last_summary"] == expected
+
+
+def test_manual_retention_endpoint_conflict_returns_409(web: WebTestApp) -> None:
+    lock = web.components.retention_service._run_lock
+    assert lock.acquire(blocking=False)
+    try:
+        resp = web.client.post("/api/system/retention/run", headers={"Origin": ORIGIN})
+    finally:
+        lock.release()
+    error = _assert_error(resp, status=409, code="retention_already_running")
+    assert "正在执行" in error["message"]
+    assert "details" not in error
+    assert web.components.retention_service.last_run_at is None
+
+
+def test_manual_retention_endpoint_requires_auth_and_same_origin(
+    tmp_path: Path, write_config
+) -> None:
+    web = create_web_client(tmp_path, write_config)
+    try:
+        resp = web.client.post("/api/system/retention/run", headers={"Origin": ORIGIN})
+        _assert_error(resp, status=401, code="unauthenticated")
+        assert web.components.retention_service.last_run_at is None
+
+        authenticate(web.client)
+        resp = web.client.post("/api/system/retention/run")
+        _assert_error(resp, status=403, code="origin_check_failed")
+
+        resp = web.client.post(
+            "/api/system/retention/run", headers={"Origin": "http://evil.example"}
+        )
+        _assert_error(resp, status=403, code="origin_check_failed")
+
+        resp = web.client.post(
+            "/api/system/retention/run",
+            content="{}",
+            headers={"Origin": ORIGIN, "Content-Type": "text/plain"},
+        )
+        _assert_error(resp, status=403, code="unsupported_content_type")
+        assert web.components.retention_service.last_run_at is None
+    finally:
+        web.close()
 
 
 # ---------------------------------------------------------------------------
@@ -634,6 +732,13 @@ def test_app_lifespan_starts_retention_scheduler_and_stops_cleanly(
     try:
         with TestClient(web.app) as client:
             assert client.get("/api/healthz").status_code == 200
+            # 清理在线程池执行，不阻塞事件循环；轮询等待启动补偿任务完成
+            deadline = time.monotonic() + 5
+            while (
+                web.components.retention_service.last_run_at is None
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
             assert web.components.retention_service.last_run_at == BASE_UTC
         assert web.components.retention_service.last_summary is not None
         assert delays == [15 * 3600.0]  # 本地 12:00 → 次日 03:00

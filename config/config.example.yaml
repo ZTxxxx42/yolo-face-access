@@ -39,6 +39,7 @@ web:
     idle_timeout_minutes: 120       # 滑动空闲超时（分钟）
     secure: false                   # HTTPS 部署时置 true
   max_upload_bytes: 10485760        # 上传图片上限（10 MB）
+  max_templates_per_person: 20      # 单个人员最多人脸模板数（1~200）
   login_max_failures: 5             # 连续登录失败次数上限
   login_lockout_seconds: 60         # 达到上限后的锁定时长（秒）
 

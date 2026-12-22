@@ -87,7 +87,11 @@ export FACE_ACCESS__ADMIN__INITIAL_PASSWORD='请自行设置强口令'
 | 模型文件离线校验 | `uv run python scripts/verify_models.py` | 校验权重存在性与 sha256（随模型链路里程碑提供） |
 | 前端依赖安装（M6） | `cd frontend && npm install` | 仅开发前端时需要 |
 | 前端开发服务器（M6） | `cd frontend && npm run dev` | Vite 开发期将 `/api` 代理到 Web 管理服务 |
-| 前端生产构建（M6） | `cd frontend && npm run build` | 产物输出到 `frontend/dist`，由 Web 管理服务静态托管 |
+| 前端生产构建（M6） | `cd frontend && npm run build` | 先 `vue-tsc --noEmit` 类型检查；产物输出到 `frontend/dist`，由 Web 管理服务静态托管 |
+| 前端单元测试（M6） | `cd frontend && npm test` | Vitest + happy-dom，不依赖后端与模型权重 |
+| 前端 E2E（M6） | `cd frontend && npm run test:e2e` | Playwright 真实浏览器测试，见下方说明 |
+
+前端 E2E（`frontend/e2e/`）首次运行前安装浏览器：`cd frontend && npx playwright install chromium`。`npm run test:e2e` 会先执行 `npm run build` 再用 `vite preview` 启动生产构建产物，用例通过 `page.route` 拦截全部 `/api/**` 返回确定性 mock 数据，因此**不依赖后端进程、数据库与模型权重**。失败截图/追踪与 HTML 报告输出到 `frontend/test-results/`、`frontend/playwright-report/`（已被 `.gitignore` 忽略，不入库）。
 
 开发机运行双进程：打开两个终端，分别运行推理服务与 Web 管理服务，见 DESIGN 2.5。
 
@@ -134,6 +138,7 @@ inference / web（入口层，组装根：读配置、建对象、注入端口�
   - `tests/unit/`：领域规则、ByteTrack、质量规则、保留期、应用用例（使用假端口），全量 < 5 s，每次提交运行。
   - `tests/integration/`：临时 SQLite、仓储与迁移、假检测器/假特征提取器跑流水线、Web API，不依赖摄像头与模型权重。
   - `tests/e2e/`：通过管理 API 走通"登录 → 注册 → 通行 → 查询 → 导出 → 清理"。
+  - `frontend/e2e/`：前端 Playwright E2E（真实 Chromium 浏览器 + Vite preview + `/api/**` mock），覆盖登录重定向、按需引入组件渲染与中文文案、人员停用、通行记录筛选/校验/导出失败等场景；不依赖后端进程与模型权重。
   - `@pytest.mark.models`：真实权重冒烟测试，**仅开发者本机运行**，CI 不跑；`models/manifest.json` 不存在时跳过。
 - **单元测试保持纯粹**：不依赖摄像头、真实模型权重、网络；时钟用 `FakeClock`，推理器/输入源/推理客户端用端口假实现（见 DESIGN 10.1）。
 - **测试夹具**：统一放在 `tests/fixtures/`，优先使用许可清晰、可自由再分发的样例人脸图，并在 `tests/fixtures/README.md` 注明来源与许可；样例视频由脚本从样例图合成。

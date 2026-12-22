@@ -63,6 +63,7 @@ def test_defaults(write_config: Any, config_dir: Path) -> None:
     assert settings.web.session.idle_timeout_minutes == 120
     assert settings.web.session.secure is False
     assert settings.web.max_upload_bytes == 10485760
+    assert settings.web.max_templates_per_person == 20
     assert settings.web.login_max_failures == 5
     assert settings.web.login_lockout_seconds == 60
 
@@ -153,7 +154,7 @@ def test_empty_yaml_file_uses_defaults(write_config: Any) -> None:
 def test_yaml_values_partial_override(write_config: Any) -> None:
     path = write_config(
         {
-            "web": {"port": 9000},
+            "web": {"port": 9000, "max_templates_per_person": 50},
             "camera": {
                 "source_type": "rtsp",
                 "rtsp": {"url": "rtsp://192.168.1.64:554/Streaming/Channels/102"},
@@ -164,6 +165,7 @@ def test_yaml_values_partial_override(write_config: Any) -> None:
     )
     settings = load_config(path)
     assert settings.web.port == 9000
+    assert settings.web.max_templates_per_person == 50
     # 同一节内未写的键保留默认值
     assert settings.web.host == "0.0.0.0"
     assert settings.web.session.ttl_hours == 12
@@ -408,6 +410,9 @@ def test_empty_timezone_treated_as_none(write_config: Any) -> None:
         ({"liveness": {"provider": "silent"}}, "liveness.provider"),
         ({"inference": {"internal_base_url": "127.0.0.1:8100"}}, "inference.internal_base_url"),
         ({"web": {"port": "abc"}}, "web.port"),
+        ({"web": {"max_templates_per_person": 0}}, "web.max_templates_per_person"),
+        ({"web": {"max_templates_per_person": 201}}, "web.max_templates_per_person"),
+        ({"web": {"max_templates_per_person": "abc"}}, "web.max_templates_per_person"),
         ({"models": {"providers_priority": []}}, "models.providers_priority"),
         ({"camera": {"source_type": "file"}, "unknown_section": {}}, "unknown_section"),
         ({"web": {"not_a_key": 1}}, "web.not_a_key"),

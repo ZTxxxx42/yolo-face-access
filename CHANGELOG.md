@@ -61,6 +61,15 @@
   - 实时预览页（MJPEG 透传、自动重连、暂停/继续与标注切换）、人员管理（搜索/筛选/分页、新建/编辑、通行时段编辑、启停用、详情与人脸模板缩略图/上传注册/摄像头抓拍注册/删除）、通行记录（多条件筛选、分页排序、详情与抓拍大图、CSV 导出）、系统状态（Web 与保留期摘要、推理健康防御性展示、定时刷新）。
   - 统一设计令牌与响应式布局；Vitest 单元/组件测试 11 个文件 121 个用例。
 - **模型权重下载与配置指引**（`docs/MODEL_WEIGHTS.md`）：权重不入库与许可警示、检测/特征模型规格、`manifest.json` 逐字段说明与 `sha256` 计算命令、启动校验与真实权重冒烟测试触发方式、可选 GPU（`uv sync --extra gpu`）说明。
+- **前端按需引入与端到端测试**（issue #10）：
+  - Element Plus 改为按需自动引入（`unplugin-vue-components` / `unplugin-auto-import` + `ElementPlusResolver`，生成 `auto-imports.d.ts` / `components.d.ts` 入库），移除全量组件注册与全量样式；首屏 JS 由约 1070 kB（gzip 约 340 kB）降至约 255 kB（gzip 96 kB），重型组件按路由懒加载。
+  - Playwright E2E 测试（`frontend/e2e/`，11 个场景：登录/强制改密、人员启停用、事件筛选与导出失败、系统状态手动清理与冲突提示），mock `/api/**`，不依赖后端、数据库与模型权重；`npm run test:e2e` 先构建再用 `vite preview` 托管。
+  - CI 新增 `frontend` job（Node 22 LTS：`npm ci` → 构建与类型检查 → Vitest → Playwright Chromium E2E，失败上传报告与产物）。
+- **系统清理手动触发与模板上限配置**（issue #12）：
+  - 配置项 `web.max_templates_per_person`（默认 20，范围 1 ~ 200）控制单个人员最多人脸模板数，超出返回 409 `template_limit_reached`。
+  - 新端点 `POST /api/system/retention/run`：需登录与同源校验，立即执行一次保留期清理并返回与 `/api/system/status` 中 `last_summary` 同形的摘要；已有清理在运行时返回 409 `retention_already_running`（不阻塞事件循环）。
+  - 前端系统状态页新增“立即清理”按钮（二次确认、请求期间禁用、成功展示中文清理摘要并刷新状态、冲突与失败中文提示），新增 Vitest 组件测试 5 项与 Playwright E2E 2 项（前端测试 12 个文件 127 个用例）。
+- **非 ASCII 视频路径兜底**（issue #11）：本地视频文件在 OpenCV 直接打开失败且路径含非 ASCII 字符（或位于 Windows）时，依次尝试 Windows 8.3 短路径、复制到 ASCII 临时目录后打开，用后清理临时文件；全部失败给出中文原因与建议。
 
 ### Changed
 

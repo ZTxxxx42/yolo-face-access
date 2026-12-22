@@ -1,13 +1,11 @@
-import ElementPlus from 'element-plus'
-import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { createApp } from 'vue'
-
-import 'element-plus/dist/index.css'
-import '@/styles/tokens.css'
-import '@/styles/base.css'
 
 import { setApiHooks } from '@/api/client'
 import App from './App.vue'
+// 注意顺序：App.vue 会按需引入 Element Plus 基础样式（内含默认 :root 主题变量），
+// 因此主题覆盖 tokens.css 必须放在 App 之后，保证自定义色板最终生效。
+import '@/styles/tokens.css'
+import '@/styles/base.css'
 import router from './router'
 import { authState, clearUser } from '@/stores/auth'
 import { resetSystemState } from '@/stores/system'
@@ -38,7 +36,8 @@ setApiHooks({
   },
 })
 
+// Element Plus 组件与 API 由 Vite 插件按需自动引入（见 vite.config.ts），
+// 不再全量 app.use(ElementPlus) / 引入 index.css；中文 locale 由 App.vue 的 el-config-provider 提供。
 const app = createApp(App)
-app.use(ElementPlus, { locale: zhCn })
 app.use(router)
 app.mount('#app')
