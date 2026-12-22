@@ -28,6 +28,16 @@
   - `models/manifest.example.json` 模型清单模板。
   - import-linter 7 条分层依赖契约、pytest/ruff/mypy 配置与 106 个单元测试。
   - GitHub Actions CI（ruff、lint-imports、pytest）与 `deploy/` systemd unit / 环境变量示例。
+- **M1 领域核心与跟踪**：
+  - 领域层 `domain/`（纯逻辑、无 I/O、时钟注入）：人员实体、通行权限（有效期 + 按星期时段 + 跨午夜 + 时区）、开放集 1:N 匹配、通行决策与原因码优先级、去重（轨迹标志 + 冷却表）、人脸质量校验、保留期截止计算。
+  - 纯 NumPy ByteTrack 跟踪器（`infrastructure/tracking/`）：8 维卡尔曼滤波、IoU 贪心/可选匈牙利匹配、高分低分两阶段匹配、轨迹确认与丢失缓冲。
+  - `scripts/demo_decision.py` 通行决策演示脚本；领域与跟踪单元测试 227 项。
+- **M2 存储与媒体**：
+  - Alembic 迁移 `0002_core_schema`：7 张表（person、access_schedule、face_template、access_event、admin_user、admin_session、gallery_state）及索引、CHECK、外键与初始版本行。
+  - SQLAlchemy 2.0 引擎（WAL、`busy_timeout`、外键强制）与仓储（写冲突 3 次退避重试、底库版本同事务递增、人员禁止物理删除）。
+  - 应用端口 Protocol 与 DTO（`application/ports.py`）。
+  - 本地媒体存储（路径安全、原子写）与图片编解码（解压炸弹防护、JPEG 编码、缩放、拉普拉斯方差）。
+  - 集成测试 121 项（迁移、引擎、仓储、媒体、编解码、embedding）。
 
 ### Changed
 

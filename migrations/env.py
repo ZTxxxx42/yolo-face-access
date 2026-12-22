@@ -22,14 +22,15 @@ if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
 from face_access.infrastructure.config import load_config
+from face_access.infrastructure.db.orm import Base
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-# M2 起在此挂载 SQLAlchemy 声明式基类的 metadata，供 autogenerate 使用
-target_metadata = None
+# 挂载 ORM 声明式基类的 metadata，供 autogenerate / 迁移比对使用（M2）
+target_metadata = Base.metadata
 
 
 def _database_url() -> URL:
