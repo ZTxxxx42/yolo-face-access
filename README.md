@@ -34,7 +34,7 @@
 项目按 [docs/DESIGN.md](docs/DESIGN.md) 第 10 章的里程碑 M0 ~ M7 推进实现中：
 
 - [x] 需求追问与设计确认（DESIGN v1.0、ADR 0001~0006、GLOSSARY）
-- [ ] M0 工程骨架
+- [x] M0 工程骨架
 - [ ] M1 领域核心
 - [ ] M2 存储与媒体
 - [ ] M3 推理引擎与流水线
