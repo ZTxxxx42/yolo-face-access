@@ -1,0 +1,71 @@
+# face-access 推理服务（systemd unit）
+# 部署位置：/etc/systemd/system/face-access-inference.service
+# 安装：sudo cp deploy/systemd/face-access-inference.service /etc/systemd/system/
+#       sudo systemctl daemon-reload && sudo systemctl enable --now face-access-inference.service
+#
+# 职责（DESIGN 2.2 / ADR-0004）：独占摄像头取流（RTSP / USB / 视频文件）、ONNX 人脸检测与特征提取、
+# ByteTrack 跟踪、通行决策、去重、通行事件与抓拍图写入、内存人脸底库快照、内部 HTTP（仅 127.0.0.1:8100）。
+
+[Unit]
+Description=face-access 推理服务（摄像头取流 / 人脸识别 / 通行事件写入）
+Documentation=file:///opt/face-access/docs/DESIGN.md
+# 【设计决策 D1】数据库迁移由 face-access-web.service 独占执行（Web 启动时 alembic upgrade head）。
+# 推理服务 After=web：确保 Web 先完成迁移并初始化管理员；若 schema 版本仍不匹配，
+# 推理服务会以非零码退出，由 Restart=always 在 3 秒后重试，直到 Web 迁移完成。
+After=network-online.target face-access-web.service
+Wants=network-online.target face-access-web.service
+# 重启限流：60 秒内超过 5 次失败则停止重试并保留日志（DESIGN 2.5 / 9.6）
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=faceaccess
+Group=faceaccess
+# 访问 USB 摄像头（/dev/video*，通常属 video 组）。目标机需先创建服务用户并加入该组：
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin --groups video faceaccess
+SupplementaryGroups=video
+WorkingDirectory=/opt/face-access
+EnvironmentFile=/etc/face-access/face-access.env
+# 入口模块：face_access.inference（python -m face_access.inference，见 DESIGN 2.4 / 2.5）
+ExecStart=/opt/face-access/.venv/bin/python -m face_access.inference
+
+Restart=always
+RestartSec=3
+# 停机时释放摄像头与 SQLite 连接；阻塞的读帧最多等待该时长后被 SIGKILL
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+# 日志写 stdout（JSON 结构化日志），由 journald 统一收集与轮转（DESIGN 9.1 / 9.6）
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=face-access-inference
+
+# ---- GPU 设备权限（按平台在部署时补充，不在代码内处理，见 DESIGN 2.5 / ADR-0001） ----
+# 推理服务刻意不设置 PrivateDevices=yes，否则会隐藏 /dev/video* 与 GPU 设备节点。
+# - x86 + NVIDIA（onnxruntime-gpu，CUDA EP）：
+#     SupplementaryGroups=video render         # 按发行版设备节点属组调整（常见为 video / render）
+#     并安装 NVIDIA 驱动/容器工具链；确认 /dev/nvidia* 对 faceaccess 可读写。
+# - Jetson Orin（onnxruntime-gpu，CUDA/TensorRT EP）：
+#     SupplementaryGroups=video render
+#     nvpmodel / jetson_clocks 由系统层配置，本 unit 不涉及。
+# - RK3588 / x86 无 GPU（仅 CPUExecutionProvider）：保持上方配置即可。
+# 修改本 unit 后执行 sudo systemctl daemon-reload && sudo systemctl restart face-access-inference.service。
+
+# ---- 基础安全加固 ----
+NoNewPrivileges=true
+PrivateTmp=true
+# 除 /var/lib/face-access（数据库、媒体目录）外，/opt/face-access 代码/模型与 /etc 配置均只读
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/face-access
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+# 说明：为兼容各平台摄像头与 GPU 设备节点，不启用 DevicePolicy=closed；
+# 若改用 logging.file 写 /var/log/face-access/，请同步加 ReadWritePaths。
+
+[Install]
+WantedBy=multi-user.target

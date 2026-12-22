@@ -1,0 +1,184 @@
+[project]
+name = "yolo-face-access"
+version = "0.1.0"
+description = "边缘门禁人脸识别系统：ONNX Runtime 推理（YOLO 人脸检测 + ArcFace 特征）+ 双进程（推理服务 / Web 管理服务）"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+authors = [{ name = "yolo-face-access contributors" }]
+keywords = ["face-recognition", "access-control", "onnxruntime", "yolo", "edge"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+]
+dependencies = [
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "pyyaml>=6.0.2",
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "httpx>=0.27",
+    "sqlalchemy>=2.0.36",
+    "alembic>=1.14",
+    "numpy>=2.1",
+    "opencv-python>=4.10",
+    "argon2-cffi>=23.1",
+    # Windows 没有系统 IANA 时区库，zoneinfo 依赖 tzdata 才能解析 app.timezone
+    "tzdata>=2024.1",
+]
+
+# 互斥 extra：onnxruntime（CPU）与 onnxruntime-gpu（GPU）不能装在同一虚拟环境，
+# 文档约定 `uv sync --extra cpu` 与 `uv sync --extra gpu` 二选一（DESIGN 8.5）。
+[project.optional-dependencies]
+cpu = ["onnxruntime>=1.20"]
+gpu = ["onnxruntime-gpu>=1.20"]
+# 仅当 tracking.matcher = "hungarian" 时需要（DESIGN Q7）；默认 greedy 为纯 NumPy 实现
+hungarian = ["scipy>=1.13"]
+# 仅开发期导出 ONNX 权重时使用（ADR-0001：运行时依赖不含 torch / ultralytics）
+export = [
+    "torch>=2.5",
+    "ultralytics>=8.3",
+    "onnx>=1.17",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+    "import-linter>=2.1",
+    "mypy>=1.13",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/face_access"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "models: 需要真实 ONNX 权重的模型冒烟测试（本地运行，CI 不运行；无 models/manifest.json 时跳过）",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = []
+
+[tool.ruff.lint.isort]
+known-first-party = ["face_access"]
+
+[tool.ruff.lint.per-file-ignores]
+# Alembic 自动生成的脚本模板不是 Python 源码，且迁移脚本由 Alembic 管理
+"migrations/versions/*.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+packages = ["face_access"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = ["yaml"]
+ignore_missing_imports = true
+
+# 分层依赖铁律（DESIGN 2.3），由 `uv run lint-imports` 校验
+[tool.importlinter]
+root_packages = ["face_access"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "domain 不依赖本项目其他层"
+type = "forbidden"
+source_modules = ["face_access.domain"]
+forbidden_modules = [
+    "face_access.application",
+    "face_access.infrastructure",
+    "face_access.inference",
+    "face_access.web",
+]
+
+[[tool.importlinter.contracts]]
+name = "domain 仅使用标准库与 numpy（禁止框架/I/O 依赖）"
+type = "forbidden"
+source_modules = ["face_access.domain"]
+forbidden_modules = [
+    "pydantic",
+    "pydantic_settings",
+    "fastapi",
+    "sqlalchemy",
+    "alembic",
+    "cv2",
+    "onnxruntime",
+    "httpx",
+    "yaml",
+    "argon2",
+]
+
+[[tool.importlinter.contracts]]
+name = "application 只依赖 domain 与自身（禁止基础设施、组装根与框架）"
+type = "forbidden"
+source_modules = ["face_access.application"]
+forbidden_modules = [
+    "face_access.infrastructure",
+    "face_access.inference",
+    "face_access.web",
+    "fastapi",
+    "starlette",
+    "uvicorn",
+    "sqlalchemy",
+    "alembic",
+    "cv2",
+    "onnxruntime",
+    "httpx",
+    "pydantic",
+    "pydantic_settings",
+    "yaml",
+]
+
+[[tool.importlinter.contracts]]
+name = "infrastructure 不依赖组装根"
+type = "forbidden"
+source_modules = ["face_access.infrastructure"]
+forbidden_modules = [
+    "face_access.inference",
+    "face_access.web",
+]
+
+[[tool.importlinter.contracts]]
+name = "分层：infrastructure → application → domain"
+type = "layers"
+layers = [
+    "face_access.infrastructure",
+    "face_access.application",
+    "face_access.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "组装根 inference 不依赖 web（双进程隔离）"
+type = "forbidden"
+source_modules = ["face_access.inference"]
+forbidden_modules = ["face_access.web"]
+
+[[tool.importlinter.contracts]]
+name = "组装根 web 不依赖 inference（双进程隔离）"
+type = "forbidden"
+source_modules = ["face_access.web"]
+forbidden_modules = ["face_access.inference"]

@@ -1,0 +1,61 @@
+# face-access Web 管理服务（systemd unit）
+# 部署位置：/etc/systemd/system/face-access-web.service
+# 安装：sudo cp deploy/systemd/face-access-web.service /etc/systemd/system/
+#       sudo systemctl daemon-reload && sudo systemctl enable --now face-access-web.service
+#
+# 职责（DESIGN 2.2 / ADR-0004）：管理员鉴权、人员/通行权限/人脸注册管理、通行事件查询与 CSV 导出、
+# 保留期清理调度、托管前端静态产物。
+#
+# 【设计决策 D1】数据库迁移（alembic upgrade head）只由本服务在启动时执行，是唯一执行者。
+# 推理服务启动时只校验 schema 版本、不执行迁移；因此本服务必须先于推理服务就绪。
+
+[Unit]
+Description=face-access Web 管理服务（管理员鉴权 / 业务管理 / 数据库迁移）
+Documentation=file:///opt/face-access/docs/DESIGN.md
+After=network-online.target
+Wants=network-online.target
+# 重启限流：60 秒内超过 5 次失败则停止重试并保留日志（DESIGN 2.5 / 9.6）
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=faceaccess
+Group=faceaccess
+WorkingDirectory=/opt/face-access
+# 环境变量：FACE_ACCESS_CONFIG、管理员初始口令、数据目录等（权限 600）
+EnvironmentFile=/etc/face-access/face-access.env
+# 入口模块：face_access.web（python -m face_access.web，见 DESIGN 2.4 / 2.5）
+ExecStart=/opt/face-access/.venv/bin/python -m face_access.web
+
+# 异常退出后自动拉起；配置/迁移/端口等启动期错误快速失败并交由 journald 留下原因
+Restart=always
+RestartSec=3
+# 优雅停机：等待 uvicorn 与保留期清理任务收敛
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# 日志写 stdout（JSON 结构化日志），由 journald 统一收集与轮转（DESIGN 9.1 / 9.6）
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=face-access-web
+
+# ---- 基础安全加固 ----
+NoNewPrivileges=true
+PrivateTmp=true
+# 除 /var/lib/face-access 外，整个文件系统只读（/opt/face-access 代码与模型、/etc 配置均不可被服务改写）
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/face-access
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+# Web 服务不访问摄像头与 GPU，无需 SupplementaryGroups=video / 设备权限。
+# 如启用 logging.file 写到 /var/log/face-access/，请额外添加：
+#   ReadWritePaths=/var/lib/face-access /var/log/face-access
+# 并确保该目录属主为 faceaccess。
+
+[Install]
+WantedBy=multi-user.target

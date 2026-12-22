@@ -1,0 +1,141 @@
+# YOLO 门禁人脸识别 —— 配置模板（对应 docs/DESIGN.md 第 7 章）
+#
+# 使用方式：
+#   1. 复制本文件为 config/config.yaml（config/config.yaml 不入库），按需修改；
+#      或用环境变量 FACE_ACCESS_CONFIG 指定配置文件绝对路径。
+#   2. 环境变量覆盖：前缀 FACE_ACCESS__，双下划线分隔层级，键名大写，例如：
+#        FACE_ACCESS__RECOGNITION__SIMILARITY_THRESHOLD=0.5
+#        FACE_ACCESS__CAMERA__RTSP__URL=rtsp://user:pass@192.168.1.64:554/Streaming/Channels/102
+#        FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
+#      优先级：环境变量 > YAML > 代码默认值；列表值用 JSON 写法。
+#   3. 敏感项（管理员初始口令、RTSP 口令）建议只用环境变量提供：
+#        FACE_ACCESS__ADMIN__INITIAL_PASSWORD=...
+#        FACE_ACCESS__CAMERA__RTSP__URL=rtsp://user:pass@host:554/path
+#      日志与配置摘要中会自动脱敏（隐藏 user:pass@）。
+#   4. 相对路径统一相对「本配置文件所在目录」解析为绝对路径。
+#   5. 写 null 或省略该键 = 使用默认值；未知配置键会导致校验失败（防止拼写错误被忽略）。
+#   6. 校验命令：python -m face_access.web --check-config
+#               python -m face_access.inference --check-config
+
+app:
+  data_dir: ./data                  # 数据根目录
+  db_path: null                     # 默认 {data_dir}/face_access.db（SQLite 文件路径）
+  media_dir: null                   # 默认 {data_dir}/media（下含 faces/、snapshots/）
+  models_dir: ./models              # 模型目录
+  timezone: null                    # null = 系统本地时区；或 IANA 名称如 Asia/Shanghai
+
+logging:
+  level: INFO                       # DEBUG / INFO / WARNING / ERROR
+  format: json                      # json（生产）或 text（开发可读）
+  file: null                        # 非空则同时写该文件（RotatingFileHandler，10 MB×5）；默认只写 stdout
+
+web:
+  host: 0.0.0.0                     # 监听地址
+  port: 8000                        # 监听端口（1~65535）
+  static_dir: ./frontend/dist       # 前端构建产物目录
+  session:
+    cookie_name: fa_session         # 会话 Cookie 名
+    ttl_hours: 12                   # 会话绝对有效期（小时）
+    idle_timeout_minutes: 120       # 滑动空闲超时（分钟）
+    secure: false                   # HTTPS 部署时置 true
+  max_upload_bytes: 10485760        # 上传图片上限（10 MB）
+  login_max_failures: 5             # 连续登录失败次数上限
+  login_lockout_seconds: 60         # 达到上限后的锁定时长（秒）
+
+admin:
+  username: admin                   # 初始管理员用户名（仅首次初始化生效）
+  initial_password: null            # 首次启动创建管理员用；推荐用 FACE_ACCESS__ADMIN__INITIAL_PASSWORD 提供；Web 启动缺失则失败
+
+inference:
+  host: 127.0.0.1                   # 推理服务监听地址（不要改为公网可达地址）
+  port: 8100                        # 推理服务端口（1~65535）
+  internal_base_url: http://127.0.0.1:8100   # Web 服务访问推理服务的地址
+  request_timeout_seconds: 10       # Web → 推理普通请求超时（秒）
+
+camera:
+  source_type: file                 # rtsp / usb / file（示例默认 file 便于首次体验；生产改为 rtsp）
+  rtsp:
+    url: ""                         # RTSP 地址；source_type=rtsp 时必填（rtsp:// 或 rtsps://）
+    transport: tcp                  # tcp / udp
+    open_timeout_s: 5               # 打开超时（秒）
+    read_timeout_s: 5               # 读帧超时（秒）
+  usb:
+    index: 0                        # USB 摄像头索引
+    width: 1280                     # 采集宽度（摄像头不支持时由驱动就近选择，实际值记录到日志）
+    height: 720                     # 采集高度
+    fps: 15                         # 采集帧率
+  file:
+    path: ./sample.mp4              # 视频文件路径
+    loop: true                      # 是否循环播放
+    realtime: true                  # 是否按实时节奏读帧（false 时尽快读，用于测试）
+    fps: 15                         # 模拟帧率
+  max_frame_age_ms: 1500            # 帧龄超过即视为陈旧，流水线与抓拍跳过
+  stall_timeout_s: 3                # 无新帧判为卡死并重连（秒）
+  reconnect:
+    min_delay_s: 1                  # 重连退避下限（秒）
+    max_delay_s: 30                 # 重连退避上限（秒，须 ≥ min_delay_s）
+
+pipeline:
+  detect_fps: 5                     # 流水线处理帧率（目标性能指标）
+  preview_fps: 10                   # 预览标注帧发布与推送上限
+  preview_jpeg_quality: 80          # 预览 JPEG 质量（1~95）
+  snapshot_jpeg_quality: 85         # 抓拍图 JPEG 质量（1~100）
+  snapshot_max_width_px: 1280       # 抓拍图最大宽度（超过则等比缩小）
+  annotation_font_path: null        # 标注中文字体文件（TTF/OTF）；null 时尝试系统常见字体
+
+models:
+  manifest_path: null               # 默认 {models_dir}/manifest.json
+  providers_priority:               # 按序尝试；仅有实际安装且可用的 EP 被选中；全部失败则启动失败
+    - CUDAExecutionProvider
+    - CPUExecutionProvider          # Linux CPU 设备可只保留 ["CPUExecutionProvider"]
+  detector:
+    file: null                      # 默认由 manifest 指定；填写时须为 models_dir 下的相对文件名
+    input_size: 640                 # 输入边长（须与 manifest 一致）
+    conf_threshold: 0.5             # 检测置信度阈值（待校准）
+    nms_iou: 0.45                   # NMS IoU 阈值
+    max_detections: 20              # 单帧最多保留人脸数
+  embedder:
+    file: null                      # 默认由 manifest 指定；填写时须为 models_dir 下的相对文件名
+    input_size: 112                 # 输入边长（须与 manifest 一致）
+
+recognition:
+  similarity_threshold: 0.45        # 开放集余弦相似度阈值（占位，待实测校准）
+  ambiguity_margin: 0.0             # >0 启用 top1-top2 歧义拒绝
+  interval_ms: 500                  # 同一轨迹重复识别间隔（毫秒）
+
+quality:
+  min_face_size_px: 80              # 注册与识别共用的最小框短边（像素，原图坐标）
+  min_face_ratio: 0.03              # 注册与识别共用的最小框短边占画面短边比例
+  min_det_score: 0.6                # 注册与识别共用的最低检测置信度（待校准）
+  min_blur_score: 60                # 注册与识别共用的最低清晰度（拉普拉斯方差，待校准）
+  max_upload_pixels: 40000000       # 解码后最大像素数（防解压炸弹）
+
+tracking:
+  high_thresh: 0.5                  # ByteTrack 高分检测阈值
+  low_thresh: 0.1                   # ByteTrack 低分检测阈值（须 ≤ high_thresh）
+  new_track_thresh: 0.6             # 新建轨迹阈值
+  match_iou_threshold: 0.8          # 匹配代价（1-IoU）阈值
+  confirm_hits: 2                   # 轨迹确认命中数
+  track_buffer_frames: 30           # 丢失轨迹保留帧数
+  min_box_side_px: 20               # 检测框最小短边
+  matcher: greedy                   # greedy（纯 NumPy）/ hungarian（需要可选依赖 scipy）
+
+dedup:
+  cooldown_seconds: 5               # 同一身份冷却时间（秒）；0 关闭
+
+gallery:
+  poll_interval_seconds: 2          # 推理服务检查底库版本变化间隔（秒）
+
+liveness:
+  enabled: false                    # 第一版固定 false；为 true 时启动失败（避免静默假防护）
+  provider: noop                    # 预留
+
+actuator:
+  type: noop                        # 预留：第一版只有 noop
+
+retention:
+  events_days: 90                   # 通行事件保留天数
+  snapshots_days: 30                # 抓拍图保留天数（须 ≤ events_days）
+  cleanup_time: "03:00"             # 每日清理时刻（本地时间，HH:MM）
+  batch_size: 500                   # 清理每批行数（1~5000）
+  orphan_grace_hours: 24            # 孤儿抓拍文件判断的最小年龄（小时）
