@@ -1,6 +1,10 @@
-"""Web 管理服务组装根（Composition Root）。
+"""Web 管理服务（M5）：FastAPI 应用工厂、HTTP 路由与静态托管。
 
-职责：读取配置、执行数据库迁移、初始化管理员、构建 FastAPI 应用（鉴权、人员/权限/
-人脸注册/通行事件/预览/系统状态路由）、启动保留期清理调度并托管前端静态产物。
-入口：``python -m face_access.web``（M5 实现服务启动；M0 仅支持 ``--check-config``）。
+- 入口：``python -m face_access.web [--config PATH] [--check-config]``
+- 应用工厂：:func:`face_access.web.app.create_app`
+- 依赖组装根：:func:`face_access.web.components.build_components`
 """
+
+from face_access.web.app import create_app
+
+__all__ = ["create_app"]

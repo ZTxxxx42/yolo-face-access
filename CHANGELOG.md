@@ -38,6 +38,28 @@
   - 应用端口 Protocol 与 DTO（`application/ports.py`）。
   - 本地媒体存储（路径安全、原子写）与图片编解码（解压炸弹防护、JPEG 编码、缩放、拉普拉斯方差）。
   - 集成测试 121 项（迁移、引擎、仓储、媒体、编解码、embedding）。
+- **M3 推理引擎与流水线**：
+  - ONNX Runtime 会话封装与执行器选择（CUDA → CPU 回退），模型清单校验（文件存在、大小、sha256、输入输出签名、试跑与预热），`embedder_version = "<id>:<sha256[:12]>"`。
+  - YOLO 人脸检测器（letterbox、多布局输出解析、NMS、五点关键点）、五点相似变换对齐（112×112）、ArcFace 类特征提取（预处理 + L2 归一化）。
+  - 纯 NumPy ByteTrack 跟踪接入的单帧流水线 `FramePipeline`：检测 → 跟踪 → 质量门控 → 识别（按 `recognition.interval_ms` 复用）→ 通行决策 → 去重 → 抓拍与事件落库 → 执行器 → 预览发布；过期帧丢弃、连续异常降级、统计与健康状态。
+  - 底库快照 `GalleryManager`：按 `gallery_state.version` 不可变快照原子重载，失败保留旧快照并标记 `stale`，支持后台轮询兜底。
+  - 帧源：`FrameHub` 帧交换区、RTSP/USB（FFmpeg 低延迟选项、指数退避重连、URL 凭据脱敏）、本地文件/图片序列帧源。
+  - 标注渲染与预览/抓拍 JPEG 输出、活体与开门执行器的 noop 实现与配置守卫（启用非 noop 时拒绝启动）。
+  - 推理模块单元测试 634 项（检测/对齐/嵌入/清单/流水线/底库/采集/标注），另有 3 项真实权重冒烟测试在缺少权重时自动跳过。
+- **M4 推理服务进程**：
+  - 组装根 `python -m face_access.inference`：配置校验、只允许绑定 `127.0.0.1`、数据库结构版本校验（不执行迁移）、模型加载、底库初始化失败重试、采集/流水线/底库轮询/HTTP 四线程监督、优雅关闭与退出码约定。
+  - 内部 HTTP API（FastAPI + uvicorn）：`GET /internal/health`、`GET /internal/gallery/status`、`POST /internal/gallery/reload`、`POST /internal/faces/extract`、`POST /internal/faces/capture`、`GET /internal/preview/frame`、`GET /internal/preview.mjpg`（MJPEG，支持标注/原始流与占位帧）；统一错误信封与中文消息；禁用文档端点。
+  - 单元测试 102 项与端到端集成测试 4 项（真实 SQLite + Alembic + 目录帧源 + uvicorn + Web 推理客户端对齐 + 启动失败路径）。
+- **M5 Web 管理服务**：
+  - 应用服务层 `application/services/`（纯用例、无框架依赖）：认证、人员、人脸模板、通行事件、保留期清理、系统状态、底库重载通知。
+  - Web 层 `web/`（FastAPI）：`python -m face_access.web` 启动（自动执行 Alembic 迁移并校验版本、首次启动初始化管理员）；Argon2id 口令与会话 Cookie（HttpOnly、SameSite=Lax、空闲超时）；登录失败限流；强制首次改密；同源校验、Content-Type 校验、请求体流式上限、安全响应头与 `X-Request-Id`；统一错误信封。
+  - REST API：认证 `/api/auth/*`、人员 `/api/persons*`（禁止删除，返回 405）、人脸模板上传/抓拍注册/图片读取/删除（质量校验与错误码映射）、通行事件查询/详情/CSV 导出（公式注入防护、导出审计）/抓拍图、实时预览透传 `/api/preview/frame|stream`、系统状态 `/api/system/status`、健康检查 `/api/healthz`；静态托管 Vue SPA（缺失时优雅降级）。
+  - 保留期调度器（启动后首次 + 每日本地 `retention.cleanup_time`）、媒体维护与孤儿文件清理、HTTP 推理内部客户端。
+  - 单元与集成测试 427 项。
+- **M6 前端管理后台 SPA**（`frontend/`，Vue 3 + Vite + TypeScript + Element Plus）：
+  - 登录与强制改密、路由守卫、统一 API 封装与错误信封中文提示。
+  - 实时预览页（MJPEG 透传、自动重连、暂停/继续与标注切换）、人员管理（搜索/筛选/分页、新建/编辑、通行时段编辑、启停用、详情与人脸模板缩略图/上传注册/摄像头抓拍注册/删除）、通行记录（多条件筛选、分页排序、详情与抓拍大图、CSV 导出）、系统状态（Web 与保留期摘要、推理健康防御性展示、定时刷新）。
+  - 统一设计令牌与响应式布局；Vitest 单元/组件测试 11 个文件 121 个用例。
 
 ### Changed
 
@@ -45,4 +67,5 @@
 
 ### Fixed
 
-- 暂无。
+- Web 推理内部客户端禁用 httpx 环境代理（`trust_env=False`），避免 Windows 系统代理或 `HTTP_PROXY` 把发往 `127.0.0.1:8100` 的请求转发到代理导致 502。
+- 预览流透传 `annotated=false` 时显式传 `annotated=0`，与服务端原始帧流保持一致。

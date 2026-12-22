@@ -618,3 +618,113 @@ __all__ = [
     "SnapshotCandidate",
     "UnsetType",
 ]
+
+# ---------------------------------------------------------------------------
+# M3 推理引擎 / 流水线端口（仅追加；实现位于 infrastructure.vision / capture 与
+# inference，应用层与领域层只依赖以下协议，不依赖具体推理框架）
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class FaceDetection:
+    """检测器输出（坐标为原图像素；``bbox`` 为 xyxy）。
+
+    ``landmarks`` 为 5 个关键点（按 ``left_eye, right_eye, nose, left_mouth,
+    right_mouth`` 顺序）或 ``None``。图像本身以 ``object`` 透传（约定为
+    ``numpy.ndarray``，BGR uint8 HxWx3），避免应用层依赖具体数组库。
+    """
+
+    bbox: tuple[float, float, float, float]
+    score: float
+    landmarks: tuple[tuple[float, float], ...] | None = None
+    source: str = "yolo"
+
+
+@dataclass(frozen=True, slots=True)
+class Frame:
+    """一帧图像及其采集时间（UTC，aware）。"""
+
+    image: object
+    captured_at: datetime
+    frame_id: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LivenessResult:
+    """活体检测结果；第一版 Noop 实现返回 ``passed=True, skipped=True``。"""
+
+    passed: bool
+    skipped: bool = True
+    score: float | None = None
+    reason: str | None = None
+
+
+@runtime_checkable
+class FaceDetector(Protocol):
+    """人脸检测器端口：输入 BGR 原图，输出原图坐标下的检测结果。"""
+
+    def detect(self, image: object) -> Sequence[FaceDetection]: ...
+
+
+@runtime_checkable
+class FaceAligner(Protocol):
+    """五点对齐端口：输入原图与关键点，返回对齐后人脸（BGR uint8），退化返回 None。"""
+
+    def align(self, image: object, landmarks: object) -> object | None: ...
+
+
+@runtime_checkable
+class FaceEmbedder(Protocol):
+    """人脸特征提取端口：输入对齐图，输出 L2 归一化的一维特征向量。"""
+
+    @property
+    def version(self) -> str: ...
+
+    @property
+    def dim(self) -> int: ...
+
+    def embed(self, aligned: object) -> object: ...
+
+
+@runtime_checkable
+class FrameSource(Protocol):
+    """帧输入源端口：``open`` 后循环调用 ``read``，结束时返回 None。"""
+
+    def open(self) -> None: ...
+
+    def read(self) -> Frame | None: ...
+
+    def close(self) -> None: ...
+
+
+@runtime_checkable
+class LivenessChecker(Protocol):
+    """活体检测端口（第一版仅 Noop）。"""
+
+    @property
+    def enabled(self) -> bool: ...
+
+    def check(self, aligned: object) -> LivenessResult: ...
+
+
+@runtime_checkable
+class AccessActuator(Protocol):
+    """通行执行器端口（第一版仅 Noop 日志实现）。"""
+
+    @property
+    def actuator_type(self) -> str: ...
+
+    def trigger(self, event: AccessEventRecord) -> None: ...
+
+
+__all__ += [
+    "AccessActuator",
+    "FaceAligner",
+    "FaceDetection",
+    "FaceDetector",
+    "FaceEmbedder",
+    "Frame",
+    "FrameSource",
+    "LivenessChecker",
+    "LivenessResult",
+]

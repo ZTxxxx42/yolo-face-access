@@ -1,0 +1,274 @@
+/* 全局基础样式与通用版式类。组件私有样式写在各自 SFC 的 scoped 块中。 */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--fa-font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--fa-ink-900);
+  background: var(--fa-paper);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--fa-teal-600);
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--fa-teal-700);
+}
+
+:focus-visible {
+  outline: 2px solid var(--fa-amber-500);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--fa-teal-100);
+  color: var(--fa-teal-950);
+}
+
+/* 滚动条：低对比、不抢注意力 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--fa-border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--fa-border-strong);
+  border-radius: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---- 通用工具类 ---- */
+.mono {
+  font-family: var(--fa-font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.muted {
+  color: var(--fa-ink-500);
+}
+
+.dim {
+  color: var(--fa-ink-400);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- 页面版式 ---- */
+.page {
+  padding: 22px 24px 32px;
+  max-width: var(--fa-content-max);
+  margin: 0 auto;
+  width: 100%;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+
+.page-head__title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--fa-ink-900);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.page-head__desc {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--fa-ink-500);
+}
+
+.page-head__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fa-panel {
+  background: var(--fa-surface);
+  border: 1px solid var(--fa-border);
+  border-radius: var(--fa-radius-lg);
+  box-shadow: var(--fa-shadow-sm);
+}
+
+.fa-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--fa-border);
+}
+
+.fa-panel__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--fa-ink-900);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fa-panel__body {
+  padding: 16px 18px;
+}
+
+/* ---- 骨架屏 ---- */
+.fa-skel {
+  display: block;
+  border-radius: var(--fa-radius-sm);
+  background: linear-gradient(
+    90deg,
+    var(--fa-surface-sunken) 0%,
+    #f4f7f6 45%,
+    var(--fa-surface-sunken) 90%
+  );
+  background-size: 200% 100%;
+  animation: fa-shimmer 1.3s linear infinite;
+}
+
+@keyframes fa-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* ---- Element Plus 细调 ---- */
+.el-button {
+  font-weight: 600;
+}
+
+.el-button + .el-button {
+  margin-left: 0;
+}
+
+.el-table {
+  --el-table-header-bg-color: var(--fa-surface-sunken);
+  --el-table-header-text-color: var(--fa-ink-700);
+  --el-table-row-hover-bg-color: var(--fa-teal-050);
+  --el-table-border-color: var(--fa-border);
+  --el-table-tr-bg-color: var(--fa-surface);
+  font-size: 13px;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+}
+
+.el-table .cell {
+  line-height: 1.5;
+}
+
+.el-dialog {
+  --el-dialog-border-radius: var(--fa-radius-lg);
+  --el-dialog-padding-primary: 20px;
+}
+
+.el-dialog__title {
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.el-drawer__header {
+  margin-bottom: 0;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--fa-border);
+  color: var(--fa-ink-900);
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.el-drawer__body {
+  padding: 18px 20px;
+}
+
+.el-form-item__label {
+  font-weight: 600;
+  color: var(--fa-ink-700);
+}
+
+.el-pagination {
+  --el-pagination-font-size: 13px;
+}
+
+.el-message-box {
+  --el-messagebox-border-radius: var(--fa-radius-lg);
+}
+
+.el-message {
+  border-radius: var(--fa-radius);
+  box-shadow: var(--fa-shadow);
+}
+
+/* ---- 尊重减少动效偏好 ---- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

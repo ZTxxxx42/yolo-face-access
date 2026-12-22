@@ -1,0 +1,145 @@
+/*
+ * 设计令牌：安防值守台（Security Watch Console）
+ * 深石油青侧栏 + 浅纸底 + 青色主色 + 琥珀强调；数据类文本使用等宽字体。
+ * 同时覆盖 Element Plus 的主题变量，使组件库与自有样式共用同一套色板。
+ */
+:root {
+  /* ---- 色板 ---- */
+  --fa-teal-950: #0b2328;
+  --fa-teal-900: #0e2e34;
+  --fa-teal-800: #123a42;
+  --fa-teal-700: #174c55;
+  --fa-teal-600: #1f6f78;
+  --fa-teal-500: #2a8a94;
+  --fa-teal-300: #7cc4c8;
+  --fa-teal-100: #d7e9e9;
+  --fa-teal-050: #eaf3f2;
+
+  --fa-amber-700: #8f5a12;
+  --fa-amber-600: #b8741c;
+  --fa-amber-500: #d98e2b;
+  --fa-amber-100: #fbebd3;
+
+  --fa-green-700: #17603f;
+  --fa-green-600: #1f7a55;
+  --fa-green-100: #dcefe6;
+
+  --fa-red-700: #8f2c26;
+  --fa-red-600: #b83a33;
+  --fa-red-100: #f7dedb;
+
+  --fa-paper: #f2f5f4;
+  --fa-surface: #ffffff;
+  --fa-surface-sunken: #e9eeed;
+  --fa-border: #d3dcda;
+  --fa-border-strong: #b4c2bf;
+
+  --fa-ink-900: #10201f;
+  --fa-ink-700: #2c403e;
+  --fa-ink-500: #556966;
+  --fa-ink-400: #7a8b88;
+
+  --fa-sidebar-text: #c9dad8;
+  --fa-sidebar-text-dim: #86a3a1;
+  --fa-sidebar-active: #174c55;
+
+  /* ---- 字体 ---- */
+  --fa-font-sans:
+    'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC',
+    system-ui, sans-serif;
+  --fa-font-mono: 'Cascadia Mono', 'Consolas', 'SFMono-Regular', 'Menlo', 'Liberation Mono', monospace;
+
+  /* ---- 尺度 ---- */
+  --fa-radius-sm: 4px;
+  --fa-radius: 8px;
+  --fa-radius-lg: 12px;
+  --fa-sidebar-width: 208px;
+  --fa-topbar-height: 56px;
+  --fa-content-max: 1600px;
+
+  /* ---- 阴影 ---- */
+  --fa-shadow-sm: 0 1px 2px rgba(16, 32, 31, 0.06);
+  --fa-shadow: 0 2px 10px rgba(16, 32, 31, 0.07), 0 1px 2px rgba(16, 32, 31, 0.05);
+  --fa-shadow-lg: 0 12px 32px rgba(11, 35, 40, 0.18), 0 2px 6px rgba(11, 35, 40, 0.1);
+
+  /* ---- 动效 ---- */
+  --fa-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --fa-dur: 180ms;
+
+  /* ---- Element Plus 主题覆盖 ---- */
+  --el-color-primary: #1f6f78;
+  --el-color-primary-light-3: #629aa0;
+  --el-color-primary-light-5: #8fb7bb;
+  --el-color-primary-light-7: #bcd4d6;
+  --el-color-primary-light-8: #d2e2e4;
+  --el-color-primary-light-9: #e8f1f2;
+  --el-color-primary-dark-2: #195960;
+
+  --el-color-success: #1f7a55;
+  --el-color-success-light-3: #62a087;
+  --el-color-success-light-5: #8fbbaa;
+  --el-color-success-light-7: #bcd7cc;
+  --el-color-success-light-8: #d2e4dc;
+  --el-color-success-light-9: #e4f0ea;
+  --el-color-success-dark-2: #196244;
+
+  --el-color-warning: #b8741c;
+  --el-color-warning-light-3: #cc9c5e;
+  --el-color-warning-light-5: #dcb98d;
+  --el-color-warning-light-7: #ebd5bb;
+  --el-color-warning-light-8: #f1e2d1;
+  --el-color-warning-light-9: #f6ede3;
+  --el-color-warning-dark-2: #935d16;
+
+  --el-color-danger: #b83a33;
+  --el-color-danger-light-3: #cd756f;
+  --el-color-danger-light-5: #dc9c99;
+  --el-color-danger-light-7: #ebc4c1;
+  --el-color-danger-light-8: #f1d8d6;
+  --el-color-danger-light-9: #f6e6e5;
+  --el-color-danger-dark-2: #932e29;
+
+  --el-color-error: #b83a33;
+  --el-color-error-light-3: #cd756f;
+  --el-color-error-light-5: #dc9c99;
+  --el-color-error-light-7: #ebc4c1;
+  --el-color-error-light-8: #f1d8d6;
+  --el-color-error-light-9: #f6e6e5;
+  --el-color-error-dark-2: #932e29;
+
+  --el-color-info: #556966;
+  --el-color-info-light-3: #869692;
+  --el-color-info-light-5: #aab6b2;
+  --el-color-info-light-7: #ccd3d1;
+  --el-color-info-light-8: #dde1e0;
+  --el-color-info-light-9: #eef0ef;
+  --el-color-info-dark-2: #445452;
+
+  --el-text-color-primary: #10201f;
+  --el-text-color-regular: #2c403e;
+  --el-text-color-secondary: #556966;
+  --el-text-color-placeholder: #7a8b88;
+  --el-text-color-disabled: #9caaa8;
+
+  --el-border-color: #d3dcda;
+  --el-border-color-light: #dfe6e5;
+  --el-border-color-lighter: #e9eeed;
+  --el-border-color-extra-light: #f0f3f2;
+  --el-border-color-dark: #b4c2bf;
+  --el-border-color-hover: #8fa3a0;
+
+  --el-fill-color: #e9eeed;
+  --el-fill-color-light: #f2f5f4;
+  --el-fill-color-lighter: #f6f8f7;
+  --el-fill-color-blank: #ffffff;
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #f2f5f4;
+  --el-bg-color-overlay: #ffffff;
+
+  --el-font-family: var(--fa-font-sans);
+  --el-font-size-base: 14px;
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+  --el-box-shadow-light: var(--fa-shadow);
+  --el-mask-color: rgba(14, 46, 52, 0.55);
+}

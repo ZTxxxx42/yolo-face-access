@@ -161,7 +161,25 @@ def test_check_config_missing_file(write_config: Any, tmp_path: Path) -> None:
     assert result.stdout == ""
 
 
-def test_no_args_reports_not_implemented(tmp_path: Path) -> None:
+def test_web_start_without_config_reports_chinese_error(tmp_path: Path) -> None:
     result = _run("face_access.web", cwd=tmp_path)
-    assert result.returncode == 2
-    assert "--check-config" in result.stderr
+    assert result.returncode == 1
+    assert "配置校验失败" in result.stderr
+    assert "配置文件不存在" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_web_start_rejects_invalid_config(tmp_path: Path, write_config: Any) -> None:
+    path = write_config({"retention": {"events_days": 0}})
+    result = _run("face_access.web", "--config", str(path), cwd=tmp_path)
+    assert result.returncode == 1
+    assert "配置校验失败" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_web_start_requires_initial_password(tmp_path: Path, write_config: Any) -> None:
+    path = write_config({})
+    result = _run("face_access.web", "--config", str(path), cwd=tmp_path)
+    assert result.returncode == 1
+    assert "admin.initial_password" in result.stderr
+    assert "Traceback" not in result.stderr
