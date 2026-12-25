@@ -8,6 +8,7 @@ import type {
   AuthUser,
   EventDetail,
   EventSummary,
+  FaceTemplate,
   LoginResult,
   Page as ApiPage,
   PersonDetail,
@@ -31,6 +32,8 @@ export interface MockApiOptions {
   persons?: PersonListItem[]
   personsFailure?: string | null
   personsDelayMs?: number
+  /** 按人员 id 索引的人脸模板；未提供时使用 DEFAULT_PERSON_FACES */
+  personFaces?: Record<string, FaceTemplate[]>
   events?: EventSummary[]
   eventsFailure?: string | null
   exportFailure?: string | null
@@ -58,6 +61,7 @@ export interface MockApi {
     persons: PersonListItem[]
     personsFailure: string | null
     personsDelayMs: number
+    personFaces: Record<string, FaceTemplate[]>
     events: EventSummary[]
     eventsFailure: string | null
     exportFailure: string | null
@@ -95,6 +99,22 @@ export function makePerson(index: number, overrides: Partial<PersonListItem> = {
   return { ...base, ...overrides }
 }
 
+export function makeFace(index: number, overrides: Partial<FaceTemplate> = {}): FaceTemplate {
+  const seq = index + 1
+  const base: FaceTemplate = {
+    id: `face-${1000 + seq}`,
+    image_url: `/api/persons/p-1001/faces/face-${1000 + seq}/image`,
+    embedder_version: 'arcface-r100:c4f1a2b3d4e5',
+    is_usable: true,
+    det_score: 0.98,
+    blur_score: 126.5,
+    face_size_px: 182,
+    source: 'upload',
+    created_at: `2026-01-${String(seq).padStart(2, '0')}T09:30:00`,
+  }
+  return { ...base, ...overrides }
+}
+
 export function makeEvent(index: number, overrides: Partial<EventSummary> = {}): EventSummary {
   const base: EventSummary = {
     id: `evt-${1000 + index + 1}`,
@@ -116,6 +136,21 @@ export function makeEvent(index: number, overrides: Partial<EventSummary> = {}):
 export const DEFAULT_PERSONS: PersonListItem[] = Array.from({ length: 23 }, (_, index) =>
   makePerson(index),
 )
+
+/** p-1001（张三）有 3 个可用模板，与 DEFAULT_PERSONS 的 template_count 保持一致。 */
+export const DEFAULT_PERSON_FACES: Record<string, FaceTemplate[]> = {
+  'p-1001': [
+    makeFace(0),
+    makeFace(1, { created_at: '2026-01-05T10:20:00' }),
+    makeFace(2, {
+      source: 'camera_capture',
+      det_score: 0.95,
+      blur_score: 98.2,
+      face_size_px: 164,
+      created_at: '2026-01-06T14:05:00',
+    }),
+  ],
+}
 
 export const DEFAULT_EVENTS: EventSummary[] = [
   makeEvent(0, {
@@ -229,6 +264,7 @@ export async function mockApi(page: Page, options: MockApiOptions = {}): Promise
     persons: (options.persons ?? DEFAULT_PERSONS).map((item) => ({ ...item })),
     personsFailure: options.personsFailure ?? null,
     personsDelayMs: options.personsDelayMs ?? 0,
+    personFaces: structuredClone(options.personFaces ?? DEFAULT_PERSON_FACES),
     events: (options.events ?? DEFAULT_EVENTS).map((item) => ({ ...item })),
     eventsFailure: options.eventsFailure ?? null,
     exportFailure: options.exportFailure ?? null,
@@ -366,6 +402,23 @@ export async function mockApi(page: Page, options: MockApiOptions = {}): Promise
       return
     }
 
+    const faceImageMatch = pathname.match(/^\/api\/persons\/([^/]+)\/faces\/([^/]+)\/image$/)
+    if (faceImageMatch && method === 'GET') {
+      const personId = decodeURIComponent(faceImageMatch[1])
+      const faceId = decodeURIComponent(faceImageMatch[2])
+      const exists = (state.personFaces[personId] ?? []).some((face) => face.id === faceId)
+      if (!exists) {
+        await fulfillError(route, 404, 'not_found', '人脸模板图片不存在')
+        return
+      }
+      await route.fulfill({
+        status: 200,
+        headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' },
+        body: TINY_PNG,
+      })
+      return
+    }
+
     const personMatch = pathname.match(/^\/api\/persons\/([^/]+)$/)
     if (personMatch && method === 'GET') {
       const id = decodeURIComponent(personMatch[1])
@@ -374,7 +427,11 @@ export async function mockApi(page: Page, options: MockApiOptions = {}): Promise
         await fulfillError(route, 404, 'not_found', '人员不存在')
         return
       }
-      const detail: PersonDetail = { ...person, schedules: [], faces: [] }
+      const detail: PersonDetail = {
+        ...person,
+        schedules: [],
+        faces: (state.personFaces[id] ?? []).map((face) => ({ ...face })),
+      }
       await fulfillJson(route, 200, detail)
       return
     }

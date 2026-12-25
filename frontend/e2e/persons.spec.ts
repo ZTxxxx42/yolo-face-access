@@ -79,6 +79,71 @@ test.describe('人员管理', () => {
     expect(api.requestsFor('/api/persons', 'GET').length).toBeGreaterThanOrEqual(2)
   })
 
+  test('从列表进入人员详情并刷新：骨架屏消失，渲染姓名、编号、人脸模板与缩略图', async ({
+    page,
+  }) => {
+    const runtimeErrors: string[] = []
+    page.on('pageerror', (error) => runtimeErrors.push(error.message))
+    page.on('console', (message) => {
+      // 生产构建下 Vue 通过 console.error 报告组件 setup 异常（如 TDZ ReferenceError）
+      if (message.type() === 'error' && /ReferenceError|Cannot access/.test(message.text())) {
+        runtimeErrors.push(message.text())
+      }
+    })
+
+    const api = await mockApi(page)
+
+    await page.goto('/persons')
+    const row = page
+      .locator('.persons-table .el-table__body tbody tr')
+      .filter({ hasText: 'P-1001' })
+      .first()
+    await row.getByRole('link', { name: '查看详情', exact: true }).click()
+    await expect(page).toHaveURL(/\/persons\/p-1001$/)
+
+    await expect(page).toHaveTitle('人员详情 · 门禁值守台')
+    await expect(page.locator('.detail-skeleton')).toHaveCount(0)
+
+    const hero = page.locator('.hero')
+    await expect(hero).toBeVisible()
+    await expect(hero.locator('.hero__no')).toHaveText('P-1001')
+    await expect(hero.locator('.hero__name')).toHaveText('张三')
+    await expect(hero).toContainText('人员编号')
+
+    const facesSection = page.locator('section.fa-panel').filter({
+      has: page.getByRole('heading', { name: '人脸模板', exact: true }),
+    })
+    await expect(facesSection).toBeVisible()
+    await expect(facesSection).toContainText('共 3 个')
+    await expect(facesSection).toContainText('可用 3 个')
+
+    const cards = facesSection.locator('.face-card')
+    await expect(cards).toHaveCount(3)
+    await expect(cards.first()).toContainText('上传注册')
+    await expect(cards.last()).toContainText('摄像头抓拍')
+
+    // 缩略图经 mock 的 /api/persons/:id/faces/:faceId/image 返回真实 PNG 并成功解码。
+    const firstThumb = cards.first().locator('img')
+    await expect(firstThumb).toBeVisible()
+    await expect
+      .poll(() =>
+        firstThumb.evaluate((element) => {
+          const img = element as HTMLImageElement
+          return img.complete && img.naturalWidth > 0
+        }),
+      )
+      .toBe(true)
+
+    // 直接刷新该地址（用户实际场景）也能完整加载，不回到骨架屏。
+    await page.reload()
+    await expect(page.locator('.hero__name')).toHaveText('张三')
+    await expect(page.locator('.detail-skeleton')).toHaveCount(0)
+    await expect(facesSection.locator('.face-card')).toHaveCount(3)
+
+    expect(api.lastRequest('/api/persons/p-1001', 'GET')).toBeTruthy()
+    expect(runtimeErrors).toEqual([])
+  })
+
   test('列表加载失败展示错误态与中文错误信息，重试后恢复', async ({ page }) => {
     const api = await mockApi(page, { personsFailure: '数据库繁忙，请稍后重试' })
 

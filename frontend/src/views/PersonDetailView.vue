@@ -46,6 +46,11 @@ const errorMessage = ref('')
 const errorStatus = ref(0)
 const errorCode = ref('')
 
+// 注册状态需在下方 immediate watch 之前声明：watch 回调在 setup 期间同步执行，
+// 若声明在后会触发 TDZ（Cannot access 'regError' before initialization）。
+const regError = ref<RegErrorState | null>(null)
+const regResult = ref<FaceRegistrationResult | null>(null)
+
 let controller: AbortController | null = null
 let requestSeq = 0
 
@@ -172,8 +177,6 @@ interface RegErrorState {
   limit: number | null
 }
 
-const regError = ref<RegErrorState | null>(null)
-const regResult = ref<FaceRegistrationResult | null>(null)
 const uploading = ref(false)
 const capturing = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)

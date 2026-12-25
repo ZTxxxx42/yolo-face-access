@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- 修复人员详情页（`/persons/:id`）打开后一直停在骨架屏的问题：`PersonDetailView.vue` 的 `watch(..., { immediate: true })` 在 `regError` / `regResult` 声明前同步执行，触发暂时性死区 `ReferenceError` 导致组件初始化失败；已调整声明顺序，并补充人员详情页 Playwright 端到端用例（覆盖从列表进入、刷新、人脸模板与缩略图渲染，以及同类初始化错误检测）。
 - 修正文档中 GPU 启用行为的描述：缺失 cuDNN 等运行库时不会静默回退 CPU，而是 CUDA 会话创建成功、首次推理失败并转为 `ModelLoadError` 使推理服务启动失败；仅配置的 EP 均不可用或会话创建阶段失败时才回退 CPU。
 - 修正 `lfw-verify` 10 折交叉验证分折未按 `pairs.txt` 每折连续分块（每折 300 对同人 + 300 对异人）划分的问题：初版公式使第 1~9 折仅含单一类别、第 10 折吞掉大部分配对；已改为与 LFW 官方 View 2 分组一致的分折 `(index // (2 * per_fold)) % fold_count + 1`，补回归单测（单元测试 46 → 50 个，含审查修正的异常兜底与 N/A 展示用例），重跑后更新 `docs/EVALUATION.md` 5.2 节交叉验证数字（配置阈值下的准确率、EER 与阈值扫描表不变）。
 
