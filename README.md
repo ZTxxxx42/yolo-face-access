@@ -11,6 +11,7 @@
 | [docs/DESIGN.md](docs/DESIGN.md) | 系统设计文档（v1.0，已确认） |
 | [docs/MODEL_WEIGHTS.md](docs/MODEL_WEIGHTS.md) | 模型权重下载、清单填写与校验指引 |
 | [docs/EVALUATION.md](docs/EVALUATION.md) | 人脸识别离线评测记录（LFW 1:1、开放集 1:N、CPU/GPU 性能基准）与本机端到端功能验证 |
+| [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md) | 业务流程演示指南（非技术人员版）：演示前准备、分幕操作脚本、常见问题与恢复现场 |
 | [GLOSSARY.md](GLOSSARY.md) | 领域术语表（规范用语） |
 | [docs/adr/](docs/adr/) | 架构决策记录（ADR-0001 ~ ADR-0006） |
 | [docs/diagrams/](docs/diagrams/) | 架构 / 流程 / 时序 / ER 图（.drawio 源文件） |
