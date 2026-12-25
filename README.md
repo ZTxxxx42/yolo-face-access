@@ -10,6 +10,7 @@
 | --- | --- |
 | [docs/DESIGN.md](docs/DESIGN.md) | 系统设计文档（v1.0，已确认） |
 | [docs/MODEL_WEIGHTS.md](docs/MODEL_WEIGHTS.md) | 模型权重下载、清单填写与校验指引 |
+| [docs/EVALUATION.md](docs/EVALUATION.md) | 人脸识别离线评测记录（LFW 1:1、开放集 1:N、CPU/GPU 性能基准）与本机端到端功能验证 |
 | [GLOSSARY.md](GLOSSARY.md) | 领域术语表（规范用语） |
 | [docs/adr/](docs/adr/) | 架构决策记录（ADR-0001 ~ ADR-0006） |
 | [docs/diagrams/](docs/diagrams/) | 架构 / 流程 / 时序 / ER 图（.drawio 源文件） |
@@ -29,7 +30,7 @@
 - 不做活体检测（已预留 `LivenessChecker` 接口），照片/视频回放可能通过识别。
 - 不直接驱动电锁/韦根等开门硬件（已预留 `AccessActuator` 接口）。
 - 仅适用于受信任局域网，默认 HTTP，不面向公网暴露。
-- 社区权重在自有数据上的准确率有限，阈值需校准。
+- 社区权重在自有数据上的准确率有限，默认阈值 `0.45` 为经验占位值；上线前需在真实门禁样本上重新校准（评测工具与已测得结果见 [docs/EVALUATION.md](docs/EVALUATION.md)）。本机 USB 摄像头端到端实测中同一人的相似度在 0.4094~0.9529 间波动，0.4094 低于 `0.45` 被判为陌生人，存在误拒风险（见 [docs/EVALUATION.md](docs/EVALUATION.md) 第 5.4 节）。
 
 ## 开发状态
 
@@ -43,14 +44,33 @@
 - [x] M4 推理服务进程
 - [x] M5 Web 管理服务
 - [x] M6 前端 SPA
-- [x] M7 联调与生产化（软件部分：CI、Docker 中 systemd unit 静态校验、部署与运维文档、模型离线校验脚本、真实权重 CPU 路径冒烟与双进程 E2E、CPU 性能与阈值小样本交叉验证）
-  - 待真机验证项（由 [issue #13](https://github.com/ZTxxxx42/yolo-face-access/issues/13) 跟踪）：真实 RTSP/IPC 摄像头联调、RTX 4060 GPU 路径实测、真实门禁样本阈值校准、真实 Linux 目标机 systemd 启动验证。
+- [x] M7 联调与生产化（软件部分：CI、Docker 中 systemd unit 静态校验、部署与运维文档、模型离线校验脚本、离线评测脚本、真实权重 CPU/GPU 路径冒烟与双进程 E2E、CPU/GPU 性能基准、LFW 1:1 与开放集 1:N 离线评测、本机 USB 摄像头端到端验证（CPU 路径））
+  - 待真机验证项（由 [issue #13](https://github.com/ZTxxxx42/yolo-face-access/issues/13) 跟踪）：真实 RTSP/IPC 摄像头联调、GPU 下端到端验证、真实门禁样本阈值校准、真实 Linux 目标机 systemd 启动验证（含 GPU 场景）。
 
 前端依赖安装、开发、构建、单元测试与 Playwright E2E 的运行命令见 [CONTRIBUTING.md](CONTRIBUTING.md) 第 3 节。
 
 ## 模型权重
 
 模型权重不随仓库分发。请先阅读 [ADR-0006](docs/adr/0006-model-weights-license.md) 了解许可边界，再按 [docs/MODEL_WEIGHTS.md](docs/MODEL_WEIGHTS.md) 下载权重、计算 `size_bytes` 与 `sha256`、填写 `models/manifest.json` 并校验（`uv run pytest -m models tests/unit/inference/test_models_smoke.py -v`）。`models/*.onnx`、`models/manifest.json` 与 `config/config.yaml` 均不入库，请勿提交。
+
+## 评测与性能基准
+
+`scripts/evaluate_recognition.py` 提供离线评测（只读本地数据集目录，不联网、不写数据库；检测、对齐与特征提取复用运行时链路）：
+
+```bash
+uv run python scripts/evaluate_recognition.py --help          # 三种模式：lfw-verify / open-set / benchmark
+
+# LFW 1:1 验证（可选 --quality-mode runtime 观察质量门控影响）
+uv run python scripts/evaluate_recognition.py lfw-verify --dataset-dir <LFW 目录> --json-out <输出.json>
+
+# 开放集 1:N（切分确定可复现；--register-count 每身份注册张数，--split-out 导出切分清单）
+uv run python scripts/evaluate_recognition.py open-set --dataset-dir <数据集目录> --register-count 1 --json-out <输出.json>
+
+# 性能基准（默认 CPU 与 GPU 两组提供者，--samples 控制样本数）
+uv run python scripts/evaluate_recognition.py benchmark --dataset-dir <数据集目录> --samples 100 --json-out <输出.json>
+```
+
+数据集来源、参数含义、指标口径与已测得结果（LFW、开放集、CPU/GPU 耗时及局限）见 [docs/EVALUATION.md](docs/EVALUATION.md)；默认阈值 `0.45` 仍为占位值。
 
 ## 部署与运维
 
@@ -195,10 +215,10 @@ sudo journalctl -u face-access-web -u face-access-inference -n 100 --no-pager
 ### 3. GPU 组配置
 
 - **x86 + NVIDIA（onnxruntime-gpu / CUDAExecutionProvider）**
-  - 安装 GPU 版运行时：`sudo rm -rf /opt/face-access/.venv && cd /opt/face-access && sudo uv sync --extra gpu`（与 `--extra cpu` 互斥，不可混装）；需本机具备与 `onnxruntime-gpu` 版本匹配的 NVIDIA 驱动与 CUDA/cuDNN 运行库。
+  - 安装 GPU 版运行时：`sudo rm -rf /opt/face-access/.venv && cd /opt/face-access && sudo uv sync --extra gpu`（与 `--extra cpu` 互斥，不可混装）；需本机具备与 `onnxruntime-gpu` 版本匹配的 NVIDIA 驱动与 CUDA/cuDNN 运行库，并让推理服务进程的库搜索路径包含运行库目录（如 systemd `Environment=LD_LIBRARY_PATH=...`）。**缺失 cuDNN 等运行库时不会回退 CPU**：CUDA EP 会话创建成功但首次推理失败，推理服务以 `ModelLoadError` 启动失败；仅在配置的 EP 均不可用或会话创建阶段失败时才回退 CPU（详见 [docs/MODEL_WEIGHTS.md](docs/MODEL_WEIGHTS.md) 第 7 章，Windows 开发机实测步骤见 7.1.1 节）。
   - 在 `/etc/face-access/config.yaml` 或环境变量中将 `models.providers_priority` 设为 `["CUDAExecutionProvider","CPUExecutionProvider"]`。
   - 在 `/etc/systemd/system/face-access-inference.service` 中将 `SupplementaryGroups=video` 改为 `SupplementaryGroups=video render`（组名按发行版与 `ls -l /dev/video* /dev/nvidia*` 的属组调整；缺少 `render` 组可省略或按发行版创建）；确认 `/dev/nvidia*`、`/dev/nvidiactl`、`/dev/nvidia-uvm` 对 `faceaccess` 可读写（必要时用 udev 规则调整属组）。不要添加 `PrivateDevices=yes`，否则会隐藏摄像头与 GPU 设备节点。修改后执行 `sudo systemctl daemon-reload && sudo systemctl restart face-access-inference.service`。
-  - 验证实际执行器：`sudo journalctl -u face-access-inference -g model_loaded`，或查看 `curl -sS http://127.0.0.1:8100/internal/health` 的 `models.*.providers`；若 CUDA 不可用会记录 `model_provider_fallback` 告警并回退 CPU。
+  - 验证实际执行器：`sudo journalctl -u face-access-inference -g model_loaded`，或查看 `curl -sS http://127.0.0.1:8100/internal/health` 的 `models.*.providers`；若配置的 EP 均不可用或会话创建失败会记录 `model_provider_fallback` 告警并回退 CPU，若 CUDA 会话创建成功但运行库缺失则启动失败（见上一条）。开发机（Windows 11 + RTX 4060）上的实测性能与离线评测见 [docs/EVALUATION.md](docs/EVALUATION.md)，Linux GPU 主机与 GPU 端到端仍属待验证项。
 - **Jetson Orin（CUDA / TensorRT EP）**：同样使用 `SupplementaryGroups=video render`；需选择与 JetPack/L4T 版本匹配的 `onnxruntime-gpu` 构建（PyPI 默认轮子可能不适用于 aarch64 Jetson，必要时将 NVIDIA 提供的对应 wheel 安装进 `.venv`）。`nvpmodel`、`jetson_clocks` 属系统层配置，本 unit 不涉及。
 - **RK3588 / 无 GPU 的 x86**：保持 `uv sync --extra cpu` 与 unit 默认配置（`SupplementaryGroups=video`、`providers_priority` 仅 CPU）。
 

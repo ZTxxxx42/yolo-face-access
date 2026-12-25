@@ -4,6 +4,27 @@
 
 格式基于 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- **离线人脸识别评测脚本**（`scripts/evaluate_recognition.py`）：三种模式——`lfw-verify`（LFW 1:1 验证，含 10 折交叉验证与 EER）、`open-set`（开放集 1:N，确定性切分与可复现 `split_hash`，同一查询集对照运行时质量门控与跳过门控两口径，输出 TAR / FRR / FAR / 误识别率 / Rank-1、分数分布、阈值扫描表与误接受优先的推荐阈值）、`benchmark`（CPU / GPU 性能基准）；检测、对齐与特征提取复用运行时链路，只读本地数据集目录，支持 `--json-out` 与 `--split-out`；新增 50 个单元测试（`tests/unit/test_evaluate_recognition_script.py`）。
+- **离线评测记录**（`docs/EVALUATION.md`）：评测环境与模型版本、LFW 数据集来源与许可、三种模式口径与指标定义、可复现命令、LFW 1:1（质量门控开/关）、开放集 1:N（每身份注册 1 张 / 3 张，两口径对照）、CPU / GPU（RTX 4060）性能基准结果，以及本机 USB 摄像头端到端功能验证（CPU 路径，5.4 节）、解读与局限。
+- **GPU 路径实测**：Windows 11 + NVIDIA GeForce RTX 4060 Laptop GPU（8 GB）+ `onnxruntime-gpu` 1.32.0（CUDA 13.0 / cuDNN 9 构建）实测启用 `CUDAExecutionProvider`，`benchmark` 合计耗时约 12.6 ms/张（CPU 约 119.5 ms/张，约 9.5 倍加速）；安装与验证步骤见 `docs/MODEL_WEIGHTS.md` 7.1.1 节。
+- **本机端到端功能验证（USB 摄像头，CPU 路径）**：Windows 11 + 内置 USB 摄像头（1280×720）下，Web 管理服务与推理服务双进程完成登录改密、摄像头取流、抓拍注册、`allowed`、停用后 `denied/person_disabled`、恢复启用的完整链路，SQLite、媒体文件与 `/api/events` 逐项一致；实测同一人相似度在 0.4094~0.9529 间波动，`0.45` 阈值存在误拒风险，640×480 画面人脸不足 80 px 会被质量门控拒绝；记录见 `docs/EVALUATION.md` 5.4 节。
+
+### Changed
+
+- `docs/DESIGN.md` 5.10 节由“阈值校准流程”更新为“离线评测与阈值校准流程”，接入 `scripts/evaluate_recognition.py` 三种模式、推荐阈值规则与门禁样本校准步骤；`docs/DESIGN.md` 仓库结构、5.1 节默认阈值说明与 `README.md` 中的同类描述同步更新。
+- `README.md` 增加“评测与性能基准”入口与 `docs/EVALUATION.md` 文档索引；GPU 组配置与已知边界说明按实测行为修正；开发状态中 GPU 路径实测移出待真机验证项，补充本机 USB 摄像头端到端验证（CPU 路径），待真机验证项增加 GPU 端到端验证；已知边界补充 `0.45` 阈值在 USB 摄像头实测下的误拒风险。
+- `docs/MODEL_WEIGHTS.md` 6.5 节与第 7 章补充 GPU（RTX 4060）实测记录、CUDA 13 / cuDNN 9 运行库安装与 `PATH` 前置步骤，以及缺失 cuDNN 时的真实行为。
+- `CLAUDE.md` 补充离线评测命令与 Windows GPU 环境提示。
+
+### Fixed
+
+- 修正文档中 GPU 启用行为的描述：缺失 cuDNN 等运行库时不会静默回退 CPU，而是 CUDA 会话创建成功、首次推理失败并转为 `ModelLoadError` 使推理服务启动失败；仅配置的 EP 均不可用或会话创建阶段失败时才回退 CPU。
+- 修正 `lfw-verify` 10 折交叉验证分折未按 `pairs.txt` 每折连续分块（每折 300 对同人 + 300 对异人）划分的问题：初版公式使第 1~9 折仅含单一类别、第 10 折吞掉大部分配对；已改为与 LFW 官方 View 2 分组一致的分折 `(index // (2 * per_fold)) % fold_count + 1`，补回归单测（单元测试 46 → 50 个，含审查修正的异常兜底与 N/A 展示用例），重跑后更新 `docs/EVALUATION.md` 5.2 节交叉验证数字（配置阈值下的准确率、EER 与阈值扫描表不变）。
+
 ## [1.0.0] - 2026-12-22
 
 首个正式版本，覆盖里程碑 M0 ~ M7 的软件部分；真实 RTSP/IPC 摄像头联调、RTX 4060 GPU 路径实测、真实门禁样本阈值校准与真实 Linux 目标机 systemd 启动验证等真机项由 [issue #13](https://github.com/ZTxxxx42/yolo-face-access/issues/13) 跟踪。

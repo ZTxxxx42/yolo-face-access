@@ -195,7 +195,7 @@ yolo-face-access/
 ├── scripts/
 │   ├── verify_models.py            # 校验模型文件存在性与 sha256
 │   ├── download_models.py          # 按清单下载（URL 为空则提示手工放置）
-│   └── calibrate_threshold.py      # 小测试集阈值校准
+│   └── evaluate_recognition.py     # 离线评测：LFW 1:1 / 开放集 1:N / 性能基准
 ├── src/face_access/
 │   ├── domain/
 │   │   ├── person.py               # 人员（含启用/停用、有效期）
@@ -811,7 +811,7 @@ erDiagram
   4. `top1 < similarity_threshold` → 陌生人。`ambiguity_margin > 0` 且 `top1 - top2 < ambiguity_margin` → 歧义拒绝（`ambiguous_match`）。否则匹配 `p1`。
   5. 空底库（无任何可用模板）→ 一律陌生人。
   6. 边界：`top1 == threshold` 判为匹配（`>=`），测试用例显式覆盖等号。
-- **默认阈值**：`0.45` 为 ArcFace 类余弦相似度的经验**占位值**，不是实测结论；上线前必须用 `scripts/calibrate_threshold.py` 在自建小测试集上按 5.10 流程校准。
+- **默认阈值**：`0.45` 为 ArcFace 类余弦相似度的经验**占位值**，不是实测结论；离线评测记录见 `docs/EVALUATION.md`（LFW 1:1 与基于 LFW 的开放集 1:N，后者并非门禁场景），上线前仍必须用 `scripts/evaluate_recognition.py open-set` 在自建门禁样本上按 5.10 流程校准。
 - **连续帧确认**：不在"相似度"上做多帧投票，而是由**轨迹确认**提供时间稳定性：新轨迹累计命中 ≥ `confirm_hits`（默认 2，约 0.4 s）才触发事件与识别；轨迹存活期间按 `interval_ms` 重复识别并刷新身份，但每个轨迹只触发一次事件（见 5.2）。相似度只用于"这一次识别"的开放集判定。若实测发现单帧误匹配（同一张脸连续几帧在阈值上下抖动）导致问题，可选的增强是"确认时使用最近 K 次识别的身份一致才触发"，第一版不实现，按 YAGNI 留给实测数据决定。
 
 ### 5.2 冷却时间与 `track_id` 的交互
@@ -933,13 +933,25 @@ erDiagram
 - 管理员初始口令缺失且库中无管理员 → Web 服务启动失败并退出。
 - 推理服务内部地址不可达 → Web 服务正常启动，健康接口报告 `inference: unavailable`，预览/抓拍类接口返回 503。
 
-### 5.10 阈值校准流程（`scripts/calibrate_threshold.py`）
+### 5.10 离线评测与阈值校准流程（`scripts/evaluate_recognition.py`）
 
-1. 准备自建小测试集：每名测试人员 3~5 张不同姿态/光照照片，至少覆盖 5~10 人；其中每人留 1~2 张注册、其余作为"真匹配"查询，另取若干不在底库中的人（或杂乱照片中的人脸）作为"冒充/陌生人"查询。
-2. 脚本复用运行时的对齐与特征提取代码（直接调用 `infrastructure.vision`），计算每个查询的最高人员相似度。
-3. 输出：真匹配相似度分布（最低值、P5）与冒充相似度分布（最高值、P95、P99）；给出候选阈值区间（大于冒充最高值/高分位、低于真匹配最低值），以及以 `similarity_threshold` 为横轴的误接受率（陌生人被误判为某人员）/误拒绝率（真匹配被判陌生人）曲线表。
-4. 选择原则：门禁场景优先控制"陌生人被误认为某人"（误接受），阈值取冒充分布上沿之上并留出余量；若两分布重叠无法分开，先改进注册照质量（更大、更正、更清晰）再校准。
-5. 把选定值与测试集说明（人数、图片数、日期、所用模型 sha256 前 12 位）写入 `config.yaml` 注释与 `docs/` 校准记录。测试集图片本身不入库（隐私与体积）；脚本只读本地目录。
+`scripts/evaluate_recognition.py` 只读本地数据集目录（不联网、不写数据库），检测、五点对齐与特征提取复用运行时链路（`infrastructure.vision` 的 `load_vision_models` 与检测/对齐/嵌入实现）；随机抽样用 sha256 稳定键，保证同参数可复现。三种模式：
+
+| 模式 | 任务 | 关键口径 | 主要输出 |
+| --- | --- | --- | --- |
+| `lfw-verify` | LFW 1:1 人脸验证 | 按 `pairs.txt` 同人/异人配对；默认 `--quality-mode off`（仅取最高分脸，不做运行时质量门控），`--quality-mode runtime` 为启用质量门控的对照 | 配置阈值下准确率 / TAR / FAR / FRR、EER 及其阈值、10 折交叉验证（每折用其余折选阈值）、准确率-阈值曲线 |
+| `open-set` | 开放集 1:N 识别 | 确定性切分（`--seed`、`--min-images`、`--register-count`、`--max-identities`、`--stranger-count`，`--split-out` 导出切分清单与 `split_hash`）；同一查询集对照 `runtime`（运行时质量门控）与 `pure`（跳过质量门控）两口径 | 覆盖率与拒绝原因、底库模板数、Rank-1、TAR / FRR / FAR / 误识别率、真匹配与冒充 top1 分数分布（min/P5/median/mean 与 max/P95/P99/mean）、阈值扫描表、推荐阈值 |
+| `benchmark` | 性能基准 | 默认 CPU 与 GPU 两组 EP（`--providers` 可自定义），加载后预热；`--samples` 控制样本数 | 每张 detect 与 align+embed 的均值 / P95 / 吞吐，及实际 providers、`dropped_providers`、`fell_back_to_cpu` |
+
+指标口径：余弦相似度 `score >= threshold` 判为接受（同人/命中）；`TAR` 为同人被正确接受比例、`FRR = 1 - TAR`；`FAR` 对 LFW 为异人被接受比例、对开放集为陌生人 `top1 >= threshold` 的比例；开放集误识别率为可评估真匹配中 top1 错人且 `top1_score >= threshold` 的比例；Rank-1 与阈值无关。推荐阈值规则（误接受优先，`recommend_threshold`）：候选阈值 `candidate = clamp(round(冒充 top1 最高分 + safety_margin, 3), -1, 1)`（`--safety-margin` 默认 0.05）；若 `candidate <= 真匹配 P5` 视为安全，并报告该阈值下的 TAR / FRR / FAR / 误识别率；否则判定“分布重叠，无安全阈值，优先改进注册照质量”。
+
+门禁样本上的校准步骤：
+
+1. 准备自建测试集：每名测试人员 3~5 张不同姿态/光照照片，至少覆盖 5~10 人；其中每人留注册照（`--register-count` 张），其余作为真匹配查询；另取若干不在底库中的人员照片作为陌生人查询（`--stranger-count`）。测试集图片本身不入库（隐私与体积）。
+2. 运行 `open-set`（至少比较 `runtime` 与 `pure` 两种口径，并记录 `split_hash` 与所用 `embedder_version`）。
+3. 选择原则：门禁场景优先控制“陌生人被误认为某人”（误接受），阈值取冒充分布上沿之上并留出余量；若两分布重叠无法分开，先改进注册照质量（更大、更正、更清晰）再校准。`runtime` 口径的覆盖率同样需要关注：质量门控会拒绝部分低质量画面，覆盖率不足时应先排查摄像头取景与光照。
+4. 把选定值与测试集说明（人数、图片数、日期、`split_hash`、所用模型 sha256 前 12 位）写入 `config.yaml` 注释与 `docs/` 评测记录；已完成的 LFW / 开放集 / 基准记录见 `docs/EVALUATION.md`。
+5. 默认阈值 `0.45` 仍为占位值：`docs/EVALUATION.md` 中的 LFW 1:1 与基于 LFW 的开放集结果只能说明方法与下限，**不能替代**真实门禁样本（注册照 + 现场抓拍）上的校准；更换特征模型（`embedder_version` 变化）后需重新评测。
 
 ---
 

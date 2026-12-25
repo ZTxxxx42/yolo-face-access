@@ -8,7 +8,7 @@
 
 > 本文不提供任何权重下载直链，也不保证某个第三方权重的输入输出规格。候选权重需自行核实：下载后请用 ONNX 工具（如 `onnx`、Netron、`onnxruntime`）核对输入输出名称、形状、通道布局、关键点顺序与许可证，再据实填写 `models/manifest.json`。**清单与实际权重不一致时，启动校验会失败或识别结果错误。**
 >
-> 另附本仓库在 2026-12-22 对一组实际权重的**本机实测记录**（见 6.5 节，不含权重文件与下载直链）作为选型与排错参考；该记录不是仓库附带资产，权重与 `models/manifest.json` 仍须由你自行准备并核对许可证。
+> 另附本仓库在 2026-12-22 / 2026-12-26 对一组实际权重的**本机实测记录**（见 6.5 节，不含权重文件与下载直链）与离线评测结果（[docs/EVALUATION.md](EVALUATION.md)）作为选型与排错参考；该记录不是仓库附带资产，权重与 `models/manifest.json` 仍须由你自行准备并核对许可证。
 
 ---
 
@@ -424,15 +424,15 @@ uv run python -m face_access.inference
 | 冒烟测试显示 `skipped` | `models/manifest.json` 或任一权重文件缺失/为空 | 按提示补齐；用 `-v` 检查跳过原因 |
 | 文件明明存在却报“未找到模型清单/文件” | `app.models_dir` 相对路径按**配置文件所在目录**解析，误以为相对仓库根目录 | 改为绝对路径或相对配置文件的正确相对路径（见 3.2） |
 
-### 6.5 本机实测参考配置与结果（2026-12-22）
+### 6.5 本机实测参考配置与结果（CPU 2026-12-22，GPU 2026-12-26 补充）
 
 > 以下为项目维护者在开发机上的实测记录，**不是仓库附带资产**：实测用的 `models/manifest.json` 与权重文件均在仓库外或已被 `.gitignore` 忽略，未入库；本文不提供任何下载直链。你仍需自行准备权重、核对规格与许可，并生成自己的 `models/manifest.json`。本节仅作选型与排错参考，不构成对任何第三方权重许可或规格的保证。
 
 #### 实测环境
 
-- Windows 11，`.venv` CPython 3.14.11，`onnxruntime` 1.32.0（`CPUExecutionProvider`），OpenCV 5.1.0。
+- Windows 11，`.venv` CPython 3.14.11，OpenCV 5.1.0。CPU 记录（2026-12-22）使用 `onnxruntime` 1.32.0（`CPUExecutionProvider`）；GPU 补充记录（2026-12-26）使用 `onnxruntime-gpu` 1.32.0（`CUDAExecutionProvider`，CUDA 13 / cuDNN 9 运行库），GPU 为 NVIDIA GeForce RTX 4060 Laptop GPU（8 GB），详见第 7 章与 [docs/EVALUATION.md](EVALUATION.md) 第 1 章。
 - 权重放入本地 `models/`（`git check-ignore` 确认被仓库忽略），`models/manifest.json` 为本地自建文件。
-- 本机无真实 RTSP/IPC 摄像头，端到端验证使用由一张公有领域人像合成的本地 mp4 文件源；**未用真机摄像头联调**，GPU（RTX 4060）路径**未实测**（见第 7 章）。
+- 本机无真实 RTSP/IPC 摄像头，端到端验证使用由一张公有领域人像合成的本地 mp4 文件源；**未用真机摄像头联调**。GPU（RTX 4060）路径已于 2026-12-26 实测（见第 7 章），性能与识别效果离线评测数字见 [docs/EVALUATION.md](EVALUATION.md)。
 
 #### 参考清单配置
 
@@ -517,12 +517,16 @@ uv run python -m face_access.inference
    - 正样本代理（同一张人脸做缩放 0.8 / 1.2、旋转 ±10°、亮度 ±40、JPEG q35 扰动）：余弦相似度最小 0.9652、中位 0.9811；
    - 负样本（4 位不同人物的公有领域肖像两两比较，共 6 对）：最大 0.1713；
    - 默认阈值 `0.45` 位于两者间隙内，但样本量小，且正样本是同图扰动而非不同照片或真机画面，**不能替代真机部署时用实际摄像头样本进行的阈值校准**。
+5. **GPU（RTX 4060）与离线评测（2026-12-26 补充）**：
+   - `scripts/evaluate_recognition.py benchmark` 对 100 张 LFW 图像（640 输入）计时：GPU 组 detect 均值 10.54 ms / p95 11.96 ms、align+embed 2.07 ms / 3.38 ms、合计 12.62 ms / 14.38 ms（79.23 帧/秒）；CPU 组对应 detect 104.01 ms / 173.76 ms、align+embed 17.04 ms / 33.97 ms、合计 119.47 ms / 197.15 ms（8.37 帧/秒），合计约 9.5 倍加速。GPU 组实际 providers 均为 `["CUDAExecutionProvider", "CPUExecutionProvider"]`，`dropped_providers=[]`，`fell_back_to_cpu=false`。
+   - LFW 1:1 验证（6,000 对）与开放集 1:N（注册 1 张/人、3 张/人，运行时质量门控与跳过门控两口径对照）的完整结果、口径与局限见 [docs/EVALUATION.md](EVALUATION.md)；默认阈值 `0.45` 仍为占位值，未据评测结果改动。
+   - Windows 实测启用步骤见 7.1.1 节，复现命令见 [docs/EVALUATION.md](EVALUATION.md) 第 4 章。
 
 ---
 
 ## 7. 可选 GPU（NVIDIA RTX 4060）与执行器回退
 
-> 实测状态（2026-12-22）：目前仅实测了 CPU 路径（`onnxruntime` 1.32.0 CPU，`CPUExecutionProvider`），RTX 4060 的 GPU 路径**尚未实测**。以下为可选步骤与代码既定行为说明，首次启用 GPU 时请以推理服务启动日志 `model_loaded` 中的 `providers` 字段确认是否真正使用 `CUDAExecutionProvider`（如未生效会按 7.2 回退 CPU）。
+> 实测状态（2026-12-26）：CPU 与 GPU 路径均已实测。GPU 路径在本机 Windows 11 + NVIDIA GeForce RTX 4060 Laptop GPU（8 GB）上使用 `onnxruntime-gpu` 1.32.0（CUDA 13.0 / cuDNN 9 构建）与 CUDA 13 / cuDNN 9 运行库；`benchmark` 实测实际 providers 含 `CUDAExecutionProvider`、`dropped_providers=[]`、`fell_back_to_cpu=false`，检测+对齐+嵌入合计约 12.6 ms/张（CPU 约 119.5 ms/张，约 9.5 倍，见 [docs/EVALUATION.md](EVALUATION.md) 第 5.1 节）。Windows 实测步骤见 7.1.1 节。以下为安装步骤与代码既定行为说明；启用 GPU 后请以推理服务启动日志 `model_loaded` 中的 `providers` 字段确认是否真正使用 `CUDAExecutionProvider`。
 
 ### 7.1 安装互斥的 ONNX Runtime extra
 
@@ -538,7 +542,47 @@ uv sync --extra gpu
 
 - 仅执行 `uv sync` 不会安装任一 ONNX Runtime，因为两者都在可选 extra 中。
 - 从 CPU 切换到 GPU（或反之）时，建议删除 `.venv/` 后重新执行对应的 `uv sync --extra ...`，避免同名模块冲突。
-- GPU 版仍需本机具备与所装 `onnxruntime-gpu` 版本兼容的 NVIDIA 驱动与 CUDA/cuDNN 运行库；缺失时通常不会崩溃，而是按 7.2 回退到 CPU。
+- GPU 版仍需本机具备与所装 `onnxruntime-gpu` 版本兼容的 NVIDIA 驱动与 CUDA/cuDNN 运行库。**缺失 cuDNN 等运行库时不会静默回退 CPU**：CUDA EP 会话可创建成功（运行库惰性加载），但首次推理失败，`load_vision_models` 的零输入试跑会将其转为 `ModelLoadError`，推理服务启动失败（见 7.2 节注意）；只有配置的 EP 全不可用或会话创建阶段失败时才会按 7.2 回退 CPU。
+
+#### 7.1.1 Windows 开发机实测步骤（RTX 4060，2026-12-26 补充）
+
+> 以下为本机实测可用的步骤，仅作参考；其他机器请以所用 `onnxruntime-gpu` 版本声明的 CUDA/cuDNN 主版本为准。
+
+1. 确认 `.venv` 只装了 GPU 版运行时：删除旧 `.venv/` 后执行 `uv sync --extra gpu`（不要与 `--extra cpu` 混装；本机 `onnxruntime-gpu` 1.32.0 的构建信息为 CUDA 13.0.88 / cuDNN 9）。
+2. 准备与 `onnxruntime-gpu` 匹配的 CUDA / cuDNN 运行库。本机系统原有的 CUDA Toolkit 安装不完整（无 cuDNN 9、无 `cudart64_13`），因此按 ORT 元数据把运行库装到仓库与 `.venv` 之外（`--target` 不改 `.venv`），再把 DLL 汇总到一个目录：
+
+   ```powershell
+   uv pip install --target "C:\Users\<用户名>\AppData\Local\face-access\cuda13-stage" `
+     --python "<仓库路径>\.venv\Scripts\python.exe" `
+     "nvidia-cuda-runtime~=13.0" "nvidia-cuda-nvrtc~=13.0" "nvidia-cublas~=13.0" `
+     "nvidia-cufft~=12.0" "nvidia-curand~=10.0" "nvidia-cudnn-cu13~=9.0"
+
+   New-Item -ItemType Directory -Force "C:\Users\<用户名>\AppData\Local\face-access\cuda13\bin"
+   Get-ChildItem -Path "C:\Users\<用户名>\AppData\Local\face-access\cuda13-stage\nvidia" -Recurse -Filter *.dll |
+     Copy-Item -Destination "C:\Users\<用户名>\AppData\Local\face-access\cuda13\bin"
+   ```
+
+   本机实际装入：`nvidia-cuda-runtime==13.5.76`、`nvidia-cuda-nvrtc==13.5.79`、`nvidia-cublas==13.11.0.59`、`nvidia-cufft==12.5.0.65`、`nvidia-curand==10.4.5.76`、`nvidia-cudnn-cu13==9.29.0.40`（另带入 `nvidia-nvjitlink==13.5.79`）；汇总目录共 20 个 DLL，仓库外占用约 2.6 GB（`cuda13-stage` 仅作溯源保留，确认可用后可删除）。
+3. 每次运行前把该目录前置到 `PATH`（本机未写持久 PATH；系统原有 CUDA Toolkit 安装残缺且不被依赖）：
+
+   ```powershell
+   # PowerShell
+   $env:PATH = "C:\Users\<用户名>\AppData\Local\face-access\cuda13\bin;" + $env:PATH
+   uv run python scripts/evaluate_recognition.py benchmark --dataset-dir <数据集目录> --samples 100
+   ```
+
+   ```bash
+   # Git Bash
+   export PATH="/c/Users/<用户名>/AppData/Local/face-access/cuda13/bin:$PATH"
+   uv run python scripts/evaluate_recognition.py benchmark --dataset-dir <数据集目录> --samples 100
+   ```
+
+   项目默认 `models.providers_priority` 已是 `["CUDAExecutionProvider", "CPUExecutionProvider"]`，无需改配置。
+4. 验证是否真的走 CUDA：
+   - `uv run python scripts/verify_models.py --runtime` 应输出“模型校验通过（模式：含运行时校验）”并以 0 退出；
+   - 运行 `scripts/evaluate_recognition.py benchmark`，检查 JSON `specs` 中 GPU 组的 `actual_detector_providers` / `actual_embedder_providers` 含 `CUDAExecutionProvider`、`dropped_providers=[]`、`fell_back_to_cpu=false`；
+   - 推理服务启动日志 `model_loaded` 的 `providers` 字段，或 `/internal/health` 的 `models.*.providers`。
+5. 升级 `onnxruntime-gpu` 主/次版本时，需重新核对其要求的 CUDA/cuDNN 主版本并替换该目录中的 DLL。
 
 ### 7.2 ExecutionProvider 选择与回退
 
@@ -547,12 +591,17 @@ uv sync --extra gpu
 1. 读取 `onnxruntime.get_available_providers()`；
 2. 按 `models.providers_priority` 顺序保留“配置里写了且本机可用”的 EP（支持 `cuda`、`cpu` 等简写别名）；默认配置为 `[CUDAExecutionProvider, CPUExecutionProvider]`；
 3. 若配置的 EP 一个都不可用（例如本机只有 CPU，而配置仅写 CUDA）：自动补 `CPUExecutionProvider` 并记录 WARNING（事件 `model_provider_fallback`，文案“配置的 ExecutionProvider 在本机均不可用，自动使用 CPUExecutionProvider 兜底”）；
-4. 逐个模型创建会话：当前 EP 列表失败（如 CUDA 驱动/库缺失）时记录 WARNING 并去掉该 EP 重试；全部失败则启动失败（非零退出）；
+4. 逐个模型创建会话：当前 EP 列表失败时记录 WARNING 并去掉该 EP 重试；全部失败则启动失败（非零退出）。注意：会话创建成功不代表 CUDA/cuDNN 运行库齐全，见下方注意；
 5. 最终实际启用的 providers 写入 `model_loaded` 日志字段，也可通过管理界面状态查看。
 
 因此，在只有 CPU 的机器上保留默认 `providers_priority` 也能正常以 CPU 运行；若希望显式只用 CPU，可设为 `["CPUExecutionProvider"]` 或通过环境变量 `FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]` 覆盖。
 
-> 注意：`tests/unit/inference/test_models_smoke.py` 固定使用 `["CPUExecutionProvider"]`，即使安装了 GPU 版，冒烟测试也只验证 CPU 路径。要确认 GPU 是否正确启用，请查看推理服务启动日志中 `model_loaded` 的 `providers` 字段，或使用 `verify_manifest(..., verify_runtime=True, providers_priority=[...])` 按配置校验。
+> 注意：
+>
+> - `tests/unit/inference/test_models_smoke.py` 固定使用 `["CPUExecutionProvider"]`，即使安装了 GPU 版，冒烟测试也只验证 CPU 路径。要确认 GPU 是否正确启用，请查看推理服务启动日志中 `model_loaded` 的 `providers` 字段，或使用 `verify_manifest(..., verify_runtime=True, providers_priority=[...])` 按配置校验（`scripts/verify_models.py --runtime` 即走该路径）。
+> - **缺 cuDNN 等运行库时的真实行为（2026-12-26 实测）**：`onnxruntime-gpu` 1.32.0 在会话创建阶段不加载 cuDNN，CUDA EP 会话会“创建成功”；首次推理才报 `RequireCudnnHandle ... LoadLibrary failed for cudnn64_9.dll with error 2`。模型加载器 `load_vision_models` 的零输入试跑（`_zero_run_check`）会把它转为 `ModelLoadError`，推理服务启动失败并退出，**不会静默回退 CPU**。这与第 3、4 步描述的“EP 不可用或会话创建失败时回退 CPU”是两回事；因此启用 GPU 时务必确认 `PATH`（Linux 为库搜索路径）已包含运行库目录。
+> - **无害的 stderr 提示**：ORT 1.32 创建 CUDA 会话时会向 stderr 打印 `No registered plugin EP device found for 'CUDAExecutionProvider' with device_id=0`（新插件 EP API 探测），随后仍使用经典 CUDA EP；只要 `model_loaded` 的 `providers` 含 `CUDAExecutionProvider` 即可忽略。
+> - **Linux 目标机**：把 CUDA/cuDNN 共享库目录加入推理服务进程的库搜索路径（如 systemd 的 `Environment=LD_LIBRARY_PATH=...` 或 `ldconfig` 注册），并确认版本与 `onnxruntime-gpu` 要求匹配。本仓库目前只在 Windows 开发机上实测过 GPU 路径，Linux GPU 主机仍属待验证项。
 
 ---
 
