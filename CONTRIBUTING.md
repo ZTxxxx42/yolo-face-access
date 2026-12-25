@@ -85,6 +85,7 @@ export FACE_ACCESS__ADMIN__INITIAL_PASSWORD='请自行设置强口令'
 | 启动 Web 管理服务（开发） | `uv run python -m face_access.web` | 默认 `0.0.0.0:8000`；负责数据库迁移与管理员初始化 |
 | 启动推理服务（开发） | `uv run python -m face_access.inference` | 默认仅绑定 `127.0.0.1:8100`；独占摄像头与模型 |
 | 模型文件离线校验 | `uv run python scripts/verify_models.py [--config PATH] [--runtime]` | 默认离线校验清单 schema、权重存在性/大小/sha256 与配置输入尺寸一致性；`--runtime` 额外做 ONNX Runtime 会话与输入输出签名校验。成功退出码 0 并在 stdout 打印中文摘要，失败退出码 1 并在 stderr 打印中文错误；需先放置权重并生成 `models/manifest.json` |
+| 离线识别评测 | `uv run python scripts/evaluate_recognition.py {lfw-verify,open-set,benchmark} --dataset-dir DIR [--config PATH] [--json-out PATH]` | 分别做 LFW 1:1 验证、开放集 1:N 阈值扫描与 CPU/GPU 性能基准；数据集与 JSON 输出均放仓库外，口径与结果见 `docs/EVALUATION.md` |
 | 前端依赖安装（M6） | `cd frontend && npm install` | 仅开发前端时需要 |
 | 前端开发服务器（M6） | `cd frontend && npm run dev` | Vite 开发期将 `/api` 代理到 Web 管理服务 |
 | 前端生产构建（M6） | `cd frontend && npm run build` | 先 `vue-tsc --noEmit` 类型检查；产物输出到 `frontend/dist`，由 Web 管理服务静态托管 |
